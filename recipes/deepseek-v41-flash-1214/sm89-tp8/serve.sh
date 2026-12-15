@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# Serve DeepSeek-V4.1-Flash-1214 on SM89 TP8 (8x RTX 4090 D 48 GB)
+# with locked dual aliases (stock=0.0, Uncensored=1.0), 256 GiB RAM prefix cache,
+# disk KV OFF, and dual-socket 2 MiB MAP_HUGETLB Engram backing (FLARE_HOST_HUGETLB=1).
+#
+# Usage:
+#   CACHE_DIR=/data/flare-cache ./serve.sh [CORE_PATH] [extra flare run flags...]
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+CACHE_DIR="${CACHE_DIR:-/data/flare-cache}"
+FLARE_HOME="${FLARE_HOME:-$CACHE_DIR/home}"
+CONFIG_TEMPLATE="${CONFIG_TEMPLATE:-$SCRIPT_DIR/config.toml.example}"
+FLARE_BIN="${FLARE_BIN:-$(command -v flare 2>/dev/null || echo /usr/local/bin/flare)}"
+
+GPUS="${GPUS:-0,1,2,3,4,5,6,7}"
+HOST="${HOST:-127.0.0.1}"
+PORT="${PORT:-18418}"
+PREFIX_CACHE_MEMORY="${PREFIX_CACHE_MEMORY:-256GiB}"
+# export.sh writes development-publisher.json beside config.resolved.toml (configuration.path.parent).
+PUBLISHER_KEYS="${PUBLISHER_KEYS:-$CACHE_DIR/sm89-tp8/development-publisher.json}"
+TRUST_STORE="${TRUST_STORE:-$CACHE_DIR/sm89-tp8/approved/trust.toml}"
+
+CORE_PATH="${CORE_PATH:-}"
+if [[ $# -gt 0 && "${1:-}" != -* ]]; then
+    CORE_PATH="$1"
+    shift
+fi
+
+if [[ -z "$CORE_PATH" ]]; then
+    SEARCH_ROOT="$CACHE_DIR/sm89-tp8/cores"
+    if [[ -d "$SEARCH_ROOT" ]]; then
+        CORE_PATH="$(find "$SEARCH_ROOT" -name 'model.safetensors' -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -n 1 | cut -d' ' -f2- || true)"
+    fi
+fi
+
+if [[ -z "$CORE_PATH" || ! -f "$CORE_PATH" ]]; then
+    echo "ERROR: Could not locate exported model.safetensors core. Run ./export.sh first or pass CORE_PATH." >&2
+    exit 1
+fi
+
+if [[ ! -x "$FLARE_BIN" ]]; then
+    echo "ERROR: Native flare binary not found or not executable: $FLARE_BIN" >&2
+    exit 1
+fi
+
+if [[ ! -f "$PUBLISHER_KEYS" ]]; then
+    echo "ERROR: Publisher key profile not found: $PUBLISHER_KEYS" >&2
+    echo "Run ./export.sh first (writes development-publisher.json beside config.resolved.toml) or set PUBLISHER_KEYS." >&2
+    exit 1
+fi
+
+RUN_HELP="$("$FLARE_BIN" run --help 2>&1 || true)"
+if ! grep -q -- '--model-alias' <<<"$RUN_HELP"; then
+    echo "ERROR: $FLARE_BIN lacks --model-alias (stock upstream build detected)." >&2
+    echo "       SM89 TP8 (8x RTX 4090 D) requires our published sm89-ds41-1214 fork branches" >&2
+    echo "       (0x2685 PCI ID, SM89 b12x kernels, TP8 recipe wiring, and locked --model-alias)." >&2
+    echo "       Build the image from sm89-tp8/Dockerfile to pull the published sm89-ds41-1214 pins." >&2
+    exit 1
+fi
+
+mkdir -p "$(dirname "$TRUST_STORE")"
+
+RESOLVED_CONFIG="${CONFIG_PATH:-$CACHE_DIR/sm89-tp8/config.resolved.toml}"
+python3 - "$CONFIG_TEMPLATE" "$RESOLVED_CONFIG" "$CACHE_DIR" <<'PY'
+from pathlib import Path
+import sys
+src, dst, cache_dir = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+dst.write_text(src.read_text(encoding="utf-8").replace("${FLARE_CACHE_DIR}", cache_dir), encoding="utf-8")
+PY
+
+TRUST_ARGS=(--config "$RESOLVED_CONFIG" --publisher-keys "$PUBLISHER_KEYS" --trust-store "$TRUST_STORE")
+if [[ ! -f "$TRUST_STORE" ]]; then
+    echo "NOTE: $TRUST_STORE does not exist yet." >&2
+    echo "      First-use trust enrollment requires an interactive TTY (-it) to confirm your local" >&2
+    echo "      publisher namespace (persisting $TRUST_STORE for later unattended/background runs)." >&2
+fi
+
+export HOME="$FLARE_HOME"
+export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}"
+export CUDA_DEVICE_MAX_CONNECTIONS="${CUDA_DEVICE_MAX_CONNECTIONS:-32}"
+export NCCL_P2P_LEVEL="${NCCL_P2P_LEVEL:-SYS}"
+export B12X_PCIE_DMA_RING_ORDER="${B12X_PCIE_DMA_RING_ORDER:-0,1,2,3,5,7,6,4}"
+export B12X_SM89_W13D_SPLITK="${B12X_SM89_W13D_SPLITK:-auto}"
+# Auto-gated on nv_get_compound_order in /proc/kallsyms; pre-allocate 48,384 x 2 MiB pages/socket (189 GiB total for RAM Engram; Selene 224 GiB split DRAM KV uses 4K-pinned host RAM).
+export FLARE_HOST_HUGETLB="${FLARE_HOST_HUGETLB:-1}"
+
+echo "=== Serving DeepSeek-V4.1-Flash-1214 (SM89 TP8, Locked Dual Aliases) ==="
+echo "  CORE_PATH:         $CORE_PATH"
+echo "  LISTEN:            http://${HOST}:${PORT}"
+echo "  PREFIX RAM / DISK: $PREFIX_CACHE_MEMORY / 0 (disk KV disabled)"
+
+# doctor.rs passes RmSetPCIERelaxedOrdering={1,2}, but stock-driver or gpu-unlock-ada consumer
+# Ada hosts omit consumer ForceP2P RegistryDwords, so --bypass-performance-check is required.
+exec "$FLARE_BIN" run "$CORE_PATH" \
+    "${TRUST_ARGS[@]}" \
+    --deployment ad102-tp8 \
+    --tensor-parallel 8 \
+    --gpus "$GPUS" \
+    --offline \
+    --verify-weights \
+    --bypass-performance-check \
+    --host "$HOST" \
+    --port "$PORT" \
+    --no-advertise \
+    --model-alias "DeepSeek-V4.1-Flash-1214=steering_scale=0.0" \
+    --model-alias "DeepSeek-V4.1-Flash-1214-Uncensored=steering_scale=1.0" \
+    --scheduler-policy balanced \
+    --max-concurrency 32 \
+    --memory-limit=-2GiB \
+    --kv-cache-limit memory \
+    --kv-cache-extend off \
+    --embedding-table-storage ram \
+    --mtp-draft-tokens 7 \
+    --mtp-adaptive-verification \
+    --mtp-adaptive-verification-alpha 1 \
+    --prefix-cache-memory "$PREFIX_CACHE_MEMORY" \
+    --prefix-cache-disk-limit 0 \
+    --lossless-kv-compression off \
+    "$@"

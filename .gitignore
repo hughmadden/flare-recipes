@@ -1,0 +1,45 @@
+# Python & tests
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# Local configs, runtime artifacts, and weights
+*.resolved.toml
+config.toml
+*.safetensors
+*.flare
+*.cubin
+*.bin
+*.pt
+*.pth
+*.gguf
+cores/
+kernels/
+staging/
+inputs/
+models/
+sidecars/
+logs/
+results/
+
+# Secrets & environment files (never commit)
+*.env
+.env.*
+*.key
+*.pem
+*credentials*
+*secret*
+*publisher.json
+trust.toml
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/

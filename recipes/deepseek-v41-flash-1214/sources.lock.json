@@ -1,0 +1,181 @@
+{
+  "schema": "flare-dsf-1214-sources-lock-v1",
+  "updated_at_sydney": "2026-12-16T09:50:00+11:00",
+  "status": "published-sm89-tp8-wave2c-rc",
+  "published_forks": {
+    "hyperflare-inference": {
+      "repository": "hughmadden/hyperflare-inference",
+      "url": "https://github.com/hughmadden/hyperflare-inference/tree/sm89-ds41-1214",
+      "branch": "sm89-ds41-1214",
+      "commit": "2835d1433c6e8c36792b7938401afc680c93f848"
+    },
+    "hyperflare-recipes": {
+      "repository": "hughmadden/hyperflare-recipes",
+      "url": "https://github.com/hughmadden/hyperflare-recipes/tree/sm89-ds41-1214",
+      "branch": "sm89-ds41-1214",
+      "commit": "ebda05f8115fa3a3a93eb5ca303570e3fb34742f"
+    },
+    "flashinfer": {
+      "repository": "hughmadden/flashinfer",
+      "url": "https://github.com/hughmadden/flashinfer/tree/sm89-ds41-1214",
+      "branch": "sm89-ds41-1214",
+      "commit": "31da676c3e76ebe80c8dbe10ecf09aec77ebed07"
+    }
+  },
+  "upstream_baseline": {
+    "hyperflare-inference": {
+      "repository": "NVIDIA/hyperflare-inference",
+      "commit": "15547d84c9c1b04e965df2614c223a0ed7325a37",
+      "commit_date_utc": "2026-12-14T17:54:34Z",
+      "subject": "orbit: Skip endpoints without IPv4 when planning TCP transfers (#1073)"
+    },
+    "hyperflare-recipes": {
+      "repository": "local-inference-lab/hyperflare-recipes",
+      "commit": "58c86ad8f931b2b603a00323cc8a009b7f67c981",
+      "commit_date_utc": "2026-12-14T18:04:49Z",
+      "subject": "Store Gemma 4 sliding-window KV caches in circular continuation rows (#16)"
+    },
+    "flashinfer": {
+      "repository": "local-inference-lab/flashinfer",
+      "commit": "03328b4a663864ef233962fa633f28043ef5acdd",
+      "commit_date_utc": "2026-12-14T18:48:27Z",
+      "subject": "fix(b12x): align SM121 M128 promotion with external_route_plan and update 128x256x64 regex (#523)",
+      "gitlinks": {
+        "3rdparty/cccl": "16bd510c9b712e82b0ab6cbb630d8e29ba1f7116",
+        "3rdparty/cutlass": "b46b16d003484063bca4ed365e44095c4c6ed633",
+        "3rdparty/nixl": "b20f4d0adb95f53c4a1272915ef8d86cec304584",
+        "3rdparty/spdlog": "c3aed4b68373955e1cc94307683d44dca1515d2b"
+      }
+    }
+  },
+  "model": {
+    "checkpoint": {
+      "repository": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "revision": "1589ebaad349c28fa53ee02584ff0b48c1728522",
+      "upstream_registered_alias": "deepseek-v4.1-flash-1214",
+      "upstream_registered_revision": "8108c1f477ea07125394e8be834696f6f9b13cfe",
+      "revision_delta_note": "8108c1f4 -> 1589ebaa modifies README.md only; weights, config, template, and encoding are identical.",
+      "files": 85,
+      "shards": 48,
+      "tensors": 96085,
+      "tensor_payload_bytes": 510286023000,
+      "requires_hf_xet": true,
+      "hf_xet_note": "Two 101.5 GB Engram shards require hf_xet; self-export directly from raw official 1214 weights.",
+      "vision": {
+        "always_on": true,
+        "encoder": "deepseek_v41_vision",
+        "layers": 32,
+        "tensors": 259,
+        "size_gib": 0.904,
+        "image_concurrency": 4
+      },
+      "context_tokens": 1048576,
+      "vocab_size": 129280
+    },
+    "steering_sidecar": {
+      "repository": "jcartu/WARMIND-1214-Steering-Sidecar",
+      "revision": "5f0776ccd27039f81789e1ef899389462a1f0000",
+      "filename": "warmind-1214-steering.safetensors",
+      "size_bytes": 684164,
+      "sha256": "eef3a7cb1d606a58d311ce4ec611592b12ca3ad417dbf4ea783d009582c21b3f",
+      "xet_hash": "3fa4a4d7cb93e990007adc0658fea6296a3fbe59e4c95b4a73c4da8492bba4e0",
+      "format": "flare-runtime-steering-v1",
+      "tensors": 99,
+      "active_layers": [
+        4,
+        36
+      ],
+      "pure_data_only": true,
+      "policy_note": "Consume pure safetensors steering data only; never install pre-compiled third-party .flare binaries or untrusted publisher keys."
+    },
+    "served_aliases": {
+      "stock": {
+        "model_id": "DeepSeek-V4.1-Flash-1214",
+        "steering_scale": 0.0,
+        "client_override_policy": "reject_400"
+      },
+      "warmind": {
+        "model_id": "DeepSeek-V4.1-Flash-1214-Uncensored",
+        "steering_scale": 1.0,
+        "client_override_policy": "reject_400"
+      }
+    }
+  },
+  "layers": {
+    "L0": {
+      "name": "common/runtime",
+      "repository": "hughmadden/hyperflare-inference",
+      "branch": "sm89-ds41-1214",
+      "included_upstream_prs": [
+        1026,
+        1060
+      ],
+      "local_patches": [
+        {
+          "id": "hugetlb-engram",
+          "env": "FLARE_HOST_HUGETLB=1",
+          "scope": "helios/src/engram/reader.rs + eos",
+          "invariants": [
+            "Round mmap/cudaHostRegister/munmap length to 2 MiB.",
+            "Do not call mprotect(PROT_READ) before cudaHostRegister (FOLL_WRITE).",
+            "Single mapping per host; MPOL_INTERLEAVE + parallel prefault on dual-socket hosts.",
+            "Auto-gate on nv_get_compound_order in /proc/kallsyms with clean 4K/THP fallback."
+          ]
+        },
+        {
+          "id": "mandatory-alias-lock",
+          "scope": "helios/src/server/{models,request}.rs + flare-cli",
+          "invariants": [
+            "Pin --model-alias DeepSeek-V4.1-Flash-1214=steering_scale=0.0 and DeepSeek-V4.1-Flash-1214-Uncensored=steering_scale=1.0 (do not pass shadowed --served-model-name).",
+            "Advertise locked descriptor core_parameters=[{name: steering_scale, default: val, range: {min: val, max: val}, locked: true}] on /v1/models.",
+            "Reject (HTTP 400) any client-supplied core_parameters (dict, {}, null) or missing model on aliased routes, and HTTP 404 on unknown models (blocks spoofing and float-sweep cache DoS)."
+          ]
+        },
+        {
+          "id": "ad102-4090d-pci-id",
+          "scope": "helios/src/core/naming.rs",
+          "invariants": [
+            "Add PCI device ID 0x2685 (RTX 4090 D) alongside 0x2684 under ad102 in PCI_PLATFORMS."
+          ]
+        }
+      ]
+    },
+    "L2": {
+      "name": "hw/sm89-tp8",
+      "qualification_status": "wave2c_qualified_6_of_6_nondisk_gates_pass",
+      "public_branch": "sm89-ds41-1214",
+      "target_hardware": "8x RTX 4090 D 48 GB (SM89) + 2x Independent TP8 scaling",
+      "depends_on": [
+        "L0"
+      ],
+      "self_export_only": true,
+      "included_arch_neutral_prs": {
+        "hyperflare-inference": [
+          836,
+          978,
+          989,
+          998,
+          1088,
+          1093,
+          1094,
+          1099,
+          1113
+        ],
+        "hyperflare-recipes": [
+          403,
+          406,
+          409,
+          430,
+          431,
+          434
+        ],
+        "flashinfer": [
+          504,
+          507,
+          509
+        ]
+      },
+      "notes": "Published SM89 Ada Wave 2C stack on sm89-ds41-1214: fused steering residual (0-ULP bit-exact), ephemeral-scratch Wave 13D dense FP8 internal Split-K, SM89 3D linear scale passthrough (-183 launches/step), Wave 11A/12D Ada decode GEMVs, Hier-4+4/i6_ring 256 KiB wire-piece PCIe Gen4 collectives, Helios dual-socket NUMA/FUTEX/6-stratum + NUMA-pinned #836 offload workers + doctor.rs RmSetPCIERelaxedOrdering={1,2}, and arch-neutral upstream PRs (#368 and #1049 excluded)."
+    }
+  }
+}

@@ -1,0 +1,22 @@
+# Flare configuration template for DeepSeek-V4.1-Flash-1214 on SM89 TP8
+# Hardware: 8x RTX 4090 D 48 GB (Ada Lovelace, dual-socket PCIe Gen4 P2P)
+#
+# Place all caches on the same fast local NVMe filesystem for zero-copy hardlinks.
+# export.sh and serve.sh expand ${FLARE_CACHE_DIR} automatically.
+
+[memory]
+reserve = "0"
+
+[paths]
+hub_cache = "${FLARE_CACHE_DIR}/inputs/hub"
+core_cache = "${FLARE_CACHE_DIR}/sm89-tp8/cores"
+kernel_cache = "${FLARE_CACHE_DIR}/sm89-tp8/kernels"
+export_staging = "${FLARE_CACHE_DIR}/sm89-tp8/staging"
+
+[server]
+host = "127.0.0.1"
+port = 18418
+
+[preparation]
+compile_workers = 16
+autotune_effort = "off"
