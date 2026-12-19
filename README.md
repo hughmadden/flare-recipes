@@ -93,6 +93,7 @@ Every card pairs **Prefill**, **Decode (`C=1` & `C>1`, split Code vs. Prose)**, 
 | [`recipes/qwen4-35b-a3b-hx6-sm121/`](recipes/qwen4-35b-a3b-hx6-sm121/README.md) | Published single-DGX-Spark `HX6/HX8` unified 4-model Wave 3 recipe. |
 | [`recipes/other-variations/`](recipes/other-variations/README.md) | `Qwen4-HX6` `SM89` (`TP2` & `DP2×TP4`), `Kimi K3.1 Pro` `16× 4090 D`, `Step-5-Preview`, experimental branches, and archived `Ergo 1.1T` research. |
 | [`scripts/check_public_hygiene.py`](scripts/check_public_hygiene.py) | Automated public-hygiene, Vision-always-on, JSON, and relative Markdown link validator. |
+| [`reports/2026-12-20-dsf-flare-bug-campaign/`](reports/2026-12-20-dsf-flare-bug-campaign/REPORT.md) | DSF Flare bug campaign (2026-12-20): 91-entry catalogue, 85 baseline reproductions, 22 independently reviewed fork-local fixes with public issues/PRs, review integrity notes, and SM120/SM121 expansion plan. |
 
 ---
 

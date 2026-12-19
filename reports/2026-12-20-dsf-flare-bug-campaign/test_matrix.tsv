@@ -1,0 +1,92 @@
+test_id	entry_id	group	title	baseline_result	fix_repo	fix_branch	commit	issue_url	pr_url
+T001	DSF-B001	scheduler	Pipelined errored request can be resurrected and pollutes speculative forecasts	FAIL	inference	pr/dsf-b001-errored-drain	913391b7	https://github.com/hughmadden/hyperflare-inference/issues/1	https://github.com/hughmadden/hyperflare-inference/pull/2
+T002	DSF-B002	scheduler	Post-TTL partial-prefill sample extrapolates to full-chunk cost and locks out smaller prefill graphs	FAIL					
+T003	DSF-B003	scheduler	Speculative acceptance UCB conditionals are non-monotone and wakeup probes do not rank by value rate	FAIL					
+T004	DSF-B004	scheduler	Cold-start single-sample speculative cost spike and contradicted narrow siblings lock out faster shapes	FAIL					
+T005	DSF-B005	scheduler	Narrow speculative rounds skip GPU-confidence forecast updates beyond lane.tokens-1	FAIL					
+T006	DSF-B006	scheduler	Retracted requests requeued at back / long-prefill starvation under shorter arrivals	FAIL					
+T007	DSF-B007	scheduler	GPU prefix-hit accounting counts one-token matches and double-counts rescinded requeues	FAIL					
+T008	DSF-B008	scheduler	Request-level prefix-cache hit ratio saturates at 100% while prefill tokens keep growing	FAIL					
+T009	DSF-B009	scheduler	No cache_salt prefix-cache namespace isolation across tenants/benchmark arms	FAIL					
+T010	DSF-B010	scheduler	No admission wait for a shared in-flight prefix checkpoint (redundant cold prefill)	FAIL					
+T011	DSF-B011	stack	CUDA vprintf in DSF cores rejected by fail-closed stack sizing	FAIL					
+T012	DSF-B012	stack	MappedHost allocations split across 512 MiB registration chunks and Node::Copy hardcodes device memory type	FAIL					
+T013	DSF-B013	stack	Declared integer/byte weights are pointer-scanned during export and >44-bit retained allocations are not rejected	FAIL					
+T014	DSF-B014	stack	Non-VMM CoreStorage host regions abut, coalescing zero ranges across cuMemHostRegister mappings	FAIL	inference	pr/dsf-b014-guardpage	b768ee9b	https://github.com/hughmadden/hyperflare-inference/issues/3	https://github.com/hughmadden/hyperflare-inference/pull/4
+T015	DSF-B015	stack	All-zero preferred cluster attribute 11 sent to libcuda on replay (R580 rejection)	FAIL	inference	pr/dsf-b015-attr11	378197fe	https://github.com/hughmadden/hyperflare-inference/issues/5	https://github.com/hughmadden/hyperflare-inference/pull/6
+T016	DSF-B016	selene	Shutdown copyout flush deadline bypassed while store progress events keep arriving	FAIL					
+T017	DSF-B017	selene	Selene 2 MiB HugeTLB slab fit check undercounts TP8 non-split demand and ignores per-node free pages	FAIL					
+T018	DSF-B018	selene	HugeTLB overcommit skips free-page precheck and can SIGBUS; unmap tracking lost on munmap error	NOT_BUILT					
+T019	DSF-B019	selene	MemoryStore outbound_in_flight omits async-compressing records so drains report early	FAIL	inference	pr/dsf-b019-outbound-inflight	4f42266d	https://github.com/hughmadden/hyperflare-inference/issues/7	https://github.com/hughmadden/hyperflare-inference/pull/8
+T020	DSF-B020	selene	CompositeStore child published during in-flight parent copy misses delta chaining and duplicates ancestor pages	FAIL					
+T021	DSF-B021	selene	Selene warm-L1 retirement pins ancestor chains and livelocks on Retry(Slabs) under cascade saturation	FAIL					
+T022	DSF-B022	selene	Outbound host-cache transfer pins VRAM pages; reset_prefix_cache leaves pins; VRAM-fitting prompts spill	FAIL					
+T023	DSF-B023	selene	Selene NVMe prefix restore has no per-I/O deadline (hung device stalls instead of MISS)	NOT_BUILT					
+T024	DSF-B024	selene	selene-manager row-only matches filtered from non-root buckets; pin deadline uses ClaimState not ExportState	FAIL	inference	pr/dsf-b024-selene-manager	cff847c9	https://github.com/hughmadden/hyperflare-inference/issues/9	https://github.com/hughmadden/hyperflare-inference/pull/10
+T025	DSF-B025	selene	Selene disk ENOSPC streamed captures: no shared 50 ms backoff, retry storm evicts committed records	FAIL					
+T026	DSF-B026	selene	Oversized prepared input evicts a valid disk record before being rejected at the 4096-record cap	FAIL	inference	pr/dsf-b026-oversized-input	d36e1fae	https://github.com/hughmadden/hyperflare-inference/issues/11	https://github.com/hughmadden/hyperflare-inference/pull/12
+T027	DSF-B027	selene	Pooled Selene store double-counts inbound_in_flight on local fallback; announcement hints not trimmed on shrink	FAIL	inference	pr/dsf-b027-pool-inbound-announce	f889585a	https://github.com/hughmadden/hyperflare-inference/issues/13	https://github.com/hughmadden/hyperflare-inference/pull/14
+T028	DSF-B028	selene	Sharded Selene recovery agrees on unreadable packed checkpoints and unlinks them locally	FAIL					
+T029	DSF-B029	selene	DRAM-only prefix parent is skipped when linking delta children, forcing full-chain root copy-outs	FAIL					
+T030	DSF-B030	api	EXIF orientation as LONG or out-of-range value rejects valid JPEG vision requests	FAIL	inference	pr/dsf-b030-exif	fd1197db	https://github.com/hughmadden/hyperflare-inference/issues/15	https://github.com/hughmadden/hyperflare-inference/pull/16
+T031	DSF-B031	api	Custom Lark tool grammars stall streaming Responses until max_output_tokens on DSML closing delimiters	FAIL					
+T032	DSF-B032	api	tool_choice=none drops offered tools from rendered prompt, losing prefix cache	FAIL					
+T033	DSF-B033	api	tool_choice=none leaks raw DSML tool markup into message content	FAIL					
+T034	DSF-B034	api	DeepSeek thinking mode required/named tool_choice not grammar-enforced; off-topic forced call returns HTTP 500	FAIL					
+T035	DSF-B035	api	Client stop strings match inside reasoning and truncate thinking responses (incl. Anthropic stop_sequences)	FAIL					
+T036	DSF-B036	api	Anthropic context_management rejects clear_thinking_20250929 / keep:none with non-retryable 400	FAIL					
+T037	DSF-B037	api	Anthropic /v1/messages omitting thinking defaults to thinking ON instead of disabled	FAIL					
+T038	DSF-B038	api	Anthropic thinking.budget_tokens >= max_tokens silently disables hard budget cut	FAIL					
+T039	DSF-B039	api	Responses API rejects Codex configuration_update input items with HTTP 400	FAIL					
+T040	DSF-B040	api	Chat thinking shorthands (thinking:false / disabled / reasoning.enabled:false) silently ignored	FAIL					
+T041	DSF-B041	api	DeepSeek V4.1 natural EOS with unclosed reasoning returns empty completed answer	FAIL					
+T042	DSF-B042	api	DSML/custom tool call truncated by max_tokens/stop yields empty turn or lost generated input	FAIL					
+T043	DSF-B043	api	Replayed DeepSeek V4.1 tool arguments lose visual-grounding token IDs	FAIL					
+T044	DSF-B044	api	DSML parser core defects: unspaced function_calls, missing string attr, JSON-style opener, delimiter-in-JSON, literal closing tag, nested closers	FAIL					
+T045	DSF-B045	api	DSML orphan/prose/wrapper handling: headless markup leaks to content, prose opener swallows answer, wrapper recovery	FAIL					
+T046	DSF-B046	api	Developer/mid-conversation system message rendering and reserved-token injection (regression guards)	PASS					
+T047	DSF-B047	api	Strict tools Pydantic Decimal look-ahead regex rejected by llguidance 1.9.1	FAIL					
+T048	DSF-B048	api	Anthropic Messages rejects empty mcp_servers/container arrays	FAIL					
+T049	DSF-B049	api	Responses streaming emits whitespace-only assistant message before tool calls	FAIL					
+T050	DSF-B050	api	Multi-image DeepSeek-1214 solid-color answers flip without 1 px border (#1116)	PASS					
+T051	DSF-B051	recipes	Greedy (temperature <= 0) speculative draft proposals still add Gumbel noise and emit non-one-hot Q	FAIL	recipes	pr/dsf-b051-greedy-sampling	531dc6e0	https://github.com/hughmadden/hyperflare-recipes/issues/1	https://github.com/hughmadden/hyperflare-recipes/pull/2
+T052	DSF-B052	recipes	mHC Sinkhorn join custom op omits dependency from mutates_args, allowing Inductor DCE to drop the join	FAIL	recipes	pr/dsf-b052-mhc-sinkhorn-join	28263d14	https://github.com/hughmadden/hyperflare-recipes/issues/3	https://github.com/hughmadden/hyperflare-recipes/pull/4
+T053	DSF-B053	recipes	host_cache_isolation repeats reuse one nonce, never verify a host restore hit, and gate only the last repeat	FAIL	recipes	pr/dsf-b053-host-cache-isolation	f93f1902	https://github.com/hughmadden/hyperflare-recipes/issues/5	https://github.com/hughmadden/hyperflare-recipes/pull/6
+T054	DSF-B054	recipes	metric_delta drops Prometheus counters that first appear during the measured window	FAIL	recipes	pr/dsf-b054-metric-delta	9578e6b3	https://github.com/hughmadden/hyperflare-recipes/issues/7	https://github.com/hughmadden/hyperflare-recipes/pull/8
+T055	DSF-B055	recipes	Private DSF sm89-tp8 profile and bench telemetry still emit W2C-era config (chunk 4096, BF16 draft head, 256 GiB RAM, disk off)	FAIL					
+T056	DSF-B056	recipes	DeepSeek-1214 1-bit CSF scale-compressed device budget stale by 5.04 GB	FAIL	recipes	pr/dsf-b056-csf-budget	30cda6b3	https://github.com/hughmadden/hyperflare-recipes/issues/9	https://github.com/hughmadden/hyperflare-recipes/pull/10
+T057	DSF-B057	recipes	Engram compressed token map keys unreachable tokenizer IDs as a phantom empty token	FAIL	flashinfer	pr/dsf-b057-engram-token-map	7157aa745	https://github.com/hughmadden/flashinfer/issues/1	https://github.com/hughmadden/flashinfer/pull/2
+T058	DSF-B058	recipes	Empty vocabulary-parallel draft allocation when active_steps == 0 leaves drafts/valid uninitialized	FAIL	recipes	pr/dsf-b058-empty-draft	56c8059a	https://github.com/hughmadden/hyperflare-recipes/issues/11	https://github.com/hughmadden/hyperflare-recipes/pull/12
+T059	DSF-B059	recipes	record_routed_expert_tensors crashes with AttributeError on TrellisMX/EXL3 routed experts	FAIL	recipes	pr/dsf-b059-routed-expert-device	eaa8de8d	https://github.com/hughmadden/hyperflare-recipes/issues/13	https://github.com/hughmadden/hyperflare-recipes/pull/14
+T060	DSF-B060	recipes	FLARE_SM89_P2P_KV_GATHER=1 silently reinterprets legacy sync opt-in as overlap mode	FAIL	recipes	pr/dsf-b060-p2p-gather-legacy	fb395a18	https://github.com/hughmadden/hyperflare-recipes/issues/15	https://github.com/hughmadden/hyperflare-recipes/pull/16
+T061	DSF-B061	recipes	SM89 packed proposal depth floor can exceed logical width; width-2 packed shapes untested	FAIL	withdrawn				
+T062	DSF-B062	recipes	SM89 verify-extend threshold (96) disagrees with wide-extend verify rule (128/192)	FAIL					
+T063	DSF-B063	recipes	Shared MXFP8 target+draft head absent from tuning/core identity and reference qualification binding	FAIL					
+T064	DSF-B064	recipes	Host KV extension sizing subtracts already-resident Engram tables twice	NOT_BUILT					
+T065	DSF-B065	recipes	AOT unbacked_sources regex misses indexed *_handles lists causing GuardManager mismatch	FAIL					
+T066	DSF-B066	recipes	DSpark production confidence head drops checkpoint bias and per-step temperature	FAIL					
+T067	DSF-B067	recipes	Published 2.5 bpw mcg EXL3 DSF-1214 packs refused with BadMarker; mixed MTP routed/shared widths untested	FAIL					
+T068	DSF-B068	recipes	QuantizedProjection omits expected_m, bypassing b12x blockscaled M-regime tile selection	FAIL	recipes	pr/dsf-b068-expected-m	443580c1	https://github.com/hughmadden/hyperflare-recipes/issues/17	https://github.com/hughmadden/hyperflare-recipes/pull/18
+T069	DSF-B069	recipes	MXFP8 prompt-logprobs scoring retains standalone QuantizedProjection scratch; shared-head path untested	FAIL					
+T070	DSF-B070	recipes	Unpriced host-sync MTP allowed into shared rounds; snapshot/resume state edge	PASS					
+T071	DSF-B071	kernels	SM89 PCIe DMA i8/e4m3 codecs: subnormal-scale NaN, missing Inf clamp, min-scale floor wipes small blocks, max-scale clip	FAIL					
+T072	DSF-B072	kernels	SM89 W4A8 MoE decodes UE8M0 byte 0 as 0.0 instead of 2^-127; FC1 zero block writes byte 0	FAIL					
+T073	DSF-B073	kernels	SM89 DSA MXFP4 quantizer drops NaN lanes / cannot emit 0xFF or byte 0; dense UE8M0 0xFF differs	FAIL					
+T074	DSF-B074	kernels	DSA/MXFP4 indexer top-k cutoff ties have no stable winner across CTA arrivals	FAIL					
+T075	DSF-B075	kernels	SM89 compressed-MLA decode split count changes non-monotonically with batch rows	FAIL					
+T076	DSF-B076	kernels	SM89 MoE router switches Triton to native CuTe at 1024 rows with different sqrtsoftplus math	FAIL					
+T077	DSF-B077	kernels	Spin-barrier DSA/Stream-K/MoE kernels launch without require_min_compute_sms or capture-floor recording	FAIL					
+T078	DSF-B078	kernels	SourceDependencies resolves lazy exports through sys.modules, diverging cold/warm compile closures	FAIL	flashinfer	pr/dsf-b078-source-deps	67f80f7e9	https://github.com/hughmadden/flashinfer/issues/3	https://github.com/hughmadden/flashinfer/pull/4
+T079	DSF-B079	kernels	MXFP8 row quantizers leave padded M-tail/K-tail scale_mma bytes uninitialized and lack MTAIL_127 capability	FAIL	flashinfer	pr/dsf-b079-mxfp8-tails	a0b961131	https://github.com/hughmadden/flashinfer/issues/5	https://github.com/hughmadden/flashinfer/pull/6
+T080	DSF-B080	kernels	SM89 fork keeps split-lagged mHC capped at 256 tokens; upstream lifts to 4096 with active-SM hardening	FAIL					
+T081	DSF-B081	kernels	SM89 DSA FP16-MMA default ON is not FP32-exact; 0-ULP parity only proven with F16=0	FAIL					
+T082	DSF-B082	kernels	Sm89ReadOnlyFnPartial hardcodes two k-tiles/CTA; B12X_MHC_SPLIT_W11B env parsing fails open on typos	FAIL	flashinfer	pr/dsf-b082-mhc-env-failopen	45efe3c2f	https://github.com/hughmadden/flashinfer/issues/7	https://github.com/hughmadden/flashinfer/pull/8
+T083	DSF-B083	kernels	SM89 MXFP8 A16 dequant lowering lacks minimum-row gate and expands full weight at M=1	FAIL					
+T084	DSF-B084	kernels	SM89 DSV4.1 sparse MLA IO accepts positive out-of-range KV indices without upper bound	FAIL					
+T085	DSF-B085	kernels	DSA indexer .cs K-pool streaming threshold hardcoded to 96 MiB for SM120's 128 MiB L2 (AD102 has 72 MiB)	FAIL					
+T086	DSF-B086	kernels	PCIe DCP A2A residency gate checks static _MAX_BLOCKS (64), not actual launched grid	FAIL					
+T087	DSF-B087	kernels	Open upstream PCIe DMA PR defers trailing done-flag wait; fork fused_wait RS hang remains default-off	FAIL					
+T088	DSF-B088	kernels	prefill_mg idle-IO-warp empty-mbarrier waits (SWA32/GLM/DSV4.1 pipes) unfixed	FAIL					
+T089	DSF-B089	kernels	PCIe DMA add3 defaults non-streaming, DMA_COPY_MAX_GRID=64, prepared states never reinstall launchers	FAIL					
+T090	DSF-B090	kernels	Interleaved KV-slab / storage_offset views not validated across compressed MLA, FP8 DSA indexer and cache layout	FAIL					
+T091	DSF-B091	kernels	W4A8 SM89 module docstring claims decode/verify threshold default 96; code/default is 256	FAIL	flashinfer	pr/dsf-b091-w4a8-doc	594ffb637	https://github.com/hughmadden/flashinfer/issues/9	https://github.com/hughmadden/flashinfer/pull/10
