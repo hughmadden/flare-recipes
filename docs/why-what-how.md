@@ -72,7 +72,7 @@ Monolithic "everything forks" rot quickly as upstream `flashinfer`, `hyperflare-
 flowchart LR
     UP["Upstream Main<br/>hyperflare-inference<br/>hyperflare-recipes<br/>flashinfer"] --> L0["L0: common/runtime<br/>• io_uring <=6.8 fix (#1026)<br/>• Policy-honoring Engram RAM (#1060)<br/>• FLARE_HOST_HUGETLB=1 (auto-gated)<br/>• Locked dual-alias steering<br/>• RTX 4090 D PCI ID (0x2685)"]
     L0 --> L1["SM120 (Blackwell)<br/>Runs upstream directly!<br/>--row-shard-prefill + chunk=8192"]
-    L0 --> L2["Published: sm89-ds41-1214 (SM89 TP8)<br/>Ada b12x decode GEMVs + W13D Split-K<br/>i6_ring 256K DMA + 4-Band RingGather<br/>Fused steering + NUMA/FUTEX runtime"]
+    L0 --> L2["Published: sm89-ds41-1214 (SM89 TP8, Wave 4 RC)<br/>Hoisted-K/Q FP16-MMA DSA + chunk=8192 + MXFP8 head<br/>Hier4x2 INT7 decode + Ring1D i4_ring FUSED_WAIT=0<br/>Host-VMM snapshots + 2 MiB HugeTLB RAM + NVMe drain"]
 ```
 
 ### Why This Layering Pays Off

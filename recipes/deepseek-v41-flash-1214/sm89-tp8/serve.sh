@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Serve DeepSeek-V4.1-Flash-1214 on SM89 TP8 (8x RTX 4090 D 48 GB)
-# with locked dual aliases (stock=0.0, Uncensored=1.0), 256 GiB RAM prefix cache,
-# disk KV OFF, and dual-socket 2 MiB MAP_HUGETLB Engram backing (FLARE_HOST_HUGETLB=1).
+# Serve DeepSeek-V4.1-Flash-1214 on SM89 TP8 (8x RTX 4090 D 48 GB, Wave 4 RC)
+# with locked dual aliases (stock=0.0, Uncensored=1.0), 128 GiB 2 MiB MAP_HUGETLB RAM
+# prefix cache, 512 GiB persistent NVMe disk KV cache (drain-on-shutdown=on), zero-tax
+# active-load copyout deferral (FLARE_COPY_GATE_DEFER_ACTIVE_PCT=25), and dual-socket
+# 2 MiB MAP_HUGETLB Engram backing (FLARE_HOST_HUGETLB=1).
 #
 # Usage:
 #   CACHE_DIR=/data/flare-cache ./serve.sh [CORE_PATH] [extra flare run flags...]
@@ -17,7 +19,10 @@ FLARE_BIN="${FLARE_BIN:-$(command -v flare 2>/dev/null || echo /usr/local/bin/fl
 GPUS="${GPUS:-0,1,2,3,4,5,6,7}"
 HOST="${HOST:-127.0.0.1}"
 PORT="${PORT:-18418}"
-PREFIX_CACHE_MEMORY="${PREFIX_CACHE_MEMORY:-256GiB}"
+PREFIX_CACHE_MEMORY="${PREFIX_CACHE_MEMORY:-128GiB}"
+PREFIX_CACHE_DISK_LIMIT="${PREFIX_CACHE_DISK_LIMIT:-512GiB}"
+PREFIX_CACHE_DISK_DIR="${PREFIX_CACHE_DISK_DIR:-$CACHE_DIR/sm89-tp8/kv-cache}"
+PREFIX_CACHE_DRAIN="${PREFIX_CACHE_DRAIN:-on}"
 # export.sh writes development-publisher.json beside config.resolved.toml (configuration.path.parent).
 PUBLISHER_KEYS="${PUBLISHER_KEYS:-$CACHE_DIR/sm89-tp8/development-publisher.json}"
 TRUST_STORE="${TRUST_STORE:-$CACHE_DIR/sm89-tp8/approved/trust.toml}"
@@ -81,15 +86,27 @@ export HOME="$FLARE_HOME"
 export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}"
 export CUDA_DEVICE_MAX_CONNECTIONS="${CUDA_DEVICE_MAX_CONNECTIONS:-32}"
 export NCCL_P2P_LEVEL="${NCCL_P2P_LEVEL:-SYS}"
-export B12X_PCIE_DMA_RING_ORDER="${B12X_PCIE_DMA_RING_ORDER:-0,1,2,3,5,7,6,4}"
-export B12X_SM89_W13D_SPLITK="${B12X_SM89_W13D_SPLITK:-auto}"
-# Auto-gated on nv_get_compound_order in /proc/kallsyms; pre-allocate 48,384 x 2 MiB pages/socket (189 GiB total for RAM Engram; Selene 224 GiB split DRAM KV uses 4K-pinned host RAM).
+export B12X_PCIE_DMA_RING_ORDER="${B12X_PCIE_DMA_RING_ORDER:-0,3,1,2,7,4,6,5}"
+export B12X_PCIE_DMA_TWIN_PAIRS="${B12X_PCIE_DMA_TWIN_PAIRS:-0:7,1:4,2:6,3:5}"
+export B12X_PCIE_DMA_FP8="${B12X_PCIE_DMA_FP8:-i4_ring}"
+export B12X_PCIE_DMA_FUSED_WAIT="${B12X_PCIE_DMA_FUSED_WAIT:-0}"
+export B12X_PCIE_DMA_HIER4X2_2PHASE_AG_MAX_WIRE_BYTES="${B12X_PCIE_DMA_HIER4X2_2PHASE_AG_MAX_WIRE_BYTES:-1048576}"
+export B12X_PCIE_DMA_HIER4X2_2PHASE_RS_MAX_WIRE_BYTES="${B12X_PCIE_DMA_HIER4X2_2PHASE_RS_MAX_WIRE_BYTES:-0}"
+# Auto-gated on nv_get_compound_order in /proc/kallsyms; pre-allocate 81,920 x 2 MiB pages/socket (320 GiB total)
+# to back both the 188.9 GiB RAM Engram and Selene's 128 GiB prefix slab in 2 MiB MAP_HUGETLB (clean 4K fallback).
 export FLARE_HOST_HUGETLB="${FLARE_HOST_HUGETLB:-1}"
+export FLARE_COPY_GATE_DEFER_ACTIVE_PCT="${FLARE_COPY_GATE_DEFER_ACTIVE_PCT:-25}"
 
-echo "=== Serving DeepSeek-V4.1-Flash-1214 (SM89 TP8, Locked Dual Aliases) ==="
+DISK_ARGS=()
+if [[ "$PREFIX_CACHE_DISK_LIMIT" != "0" && "$PREFIX_CACHE_DISK_LIMIT" != "off" && -n "$PREFIX_CACHE_DISK_DIR" ]]; then
+    mkdir -p "$PREFIX_CACHE_DISK_DIR"
+    DISK_ARGS=(--prefix-cache-disk "$PREFIX_CACHE_DISK_DIR" --prefix-cache-drain-on-shutdown="$PREFIX_CACHE_DRAIN")
+fi
+
+echo "=== Serving DeepSeek-V4.1-Flash-1214 (SM89 TP8 Wave 4 RC, Locked Dual Aliases) ==="
 echo "  CORE_PATH:         $CORE_PATH"
 echo "  LISTEN:            http://${HOST}:${PORT}"
-echo "  PREFIX RAM / DISK: $PREFIX_CACHE_MEMORY / 0 (disk KV disabled)"
+echo "  PREFIX RAM / DISK: $PREFIX_CACHE_MEMORY (2M HugeTLB) / $PREFIX_CACHE_DISK_LIMIT (drain=$PREFIX_CACHE_DRAIN)"
 
 # doctor.rs passes RmSetPCIERelaxedOrdering={1,2}, but stock-driver or gpu-unlock-ada consumer
 # Ada hosts omit consumer ForceP2P RegistryDwords, so --bypass-performance-check is required.
@@ -116,6 +133,7 @@ exec "$FLARE_BIN" run "$CORE_PATH" \
     --mtp-adaptive-verification \
     --mtp-adaptive-verification-alpha 1 \
     --prefix-cache-memory "$PREFIX_CACHE_MEMORY" \
-    --prefix-cache-disk-limit 0 \
+    --prefix-cache-disk-limit "$PREFIX_CACHE_DISK_LIMIT" \
     --lossless-kv-compression off \
+    "${DISK_ARGS[@]}" \
     "$@"

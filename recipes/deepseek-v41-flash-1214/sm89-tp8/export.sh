@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Self-export DeepSeek-V4.1-Flash-1214 for SM89 TP8 (8x RTX 4090 D 48 GB, Wave 2C RC).
-# Built from our public sm89-ds41-1214 fork branches (hughmadden/hyperflare-inference,
-# hughmadden/hyperflare-recipes, hughmadden/flashinfer).
+# Self-export DeepSeek-V4.1-Flash-1214 for SM89 TP8 (8x RTX 4090 D 48 GB, Wave 4 RC).
+# Built from our public sm89-ds41-1214 fork branches:
+#   - https://github.com/hughmadden/hyperflare-inference/tree/sm89-ds41-1214
+#   - https://github.com/hughmadden/hyperflare-recipes/tree/sm89-ds41-1214
+#   - https://github.com/hughmadden/flashinfer/tree/sm89-ds41-1214
 # Keeps the 32-layer DeepSeek Vision tower ALWAYS ON (--image-concurrency 4),
-# shares the BF16 target draft head with DSpark (no --draft-head-quantization),
+# uses shared MXFP8 target+draft LM head (--draft-head-quantization mxfp8 +
+# FLARE_SM89_SHARED_MXFP8_HEAD=1), chunk=8192 prefill with hoisted-K/Q FP16-MMA DSA,
 # and validates the pure-safetensors WARMIND steering sidecar SHA-256.
 #
 # Usage:
@@ -24,14 +27,14 @@ SIDECAR_PATH="${SIDECAR_PATH:-$CACHE_DIR/inputs/sidecars/warmind-1214-steering.s
 EXPECTED_SIDECAR_SHA256="eef3a7cb1d606a58d311ce4ec611592b12ca3ad417dbf4ea783d009582c21b3f"
 
 GPUS="${GPUS:-0-7}"
-PREFILL_CHUNK_SIZE="${PREFILL_CHUNK_SIZE:-4096}"
+PREFILL_CHUNK_SIZE="${PREFILL_CHUNK_SIZE:-8192}"
 MAX_CONCURRENCY="${MAX_CONCURRENCY:-32}"
 IMAGE_CONCURRENCY="${IMAGE_CONCURRENCY:-4}"
 SPEC_TOKEN_CAPACITY="${SPEC_TOKEN_CAPACITY:-128}"
 SPEC_GRAPH_BUDGET="${SPEC_GRAPH_BUDGET:-64}"
 
-if [[ "$PREFILL_CHUNK_SIZE" != "4096" ]]; then
-    echo "ERROR: sm89-tp8 requires PREFILL_CHUNK_SIZE=4096 (got $PREFILL_CHUNK_SIZE)" >&2
+if [[ "$PREFILL_CHUNK_SIZE" != "8192" && "$PREFILL_CHUNK_SIZE" != "4096" ]]; then
+    echo "ERROR: sm89-tp8 requires PREFILL_CHUNK_SIZE=8192 (or 4096 fallback), got $PREFILL_CHUNK_SIZE" >&2
     exit 1
 fi
 
@@ -62,8 +65,29 @@ PY
 export HOME="$FLARE_HOME"
 export CUDA_DEVICE_MAX_CONNECTIONS="${CUDA_DEVICE_MAX_CONNECTIONS:-32}"
 export NCCL_P2P_LEVEL="${NCCL_P2P_LEVEL:-SYS}"
-export B12X_PCIE_DMA_RING_ORDER="${B12X_PCIE_DMA_RING_ORDER:-0,1,2,3,5,7,6,4}"
+export B12X_ONESHOT_HIER4X2_QUANT="${B12X_ONESHOT_HIER4X2_QUANT:-int7}"
+export B12X_PCIE_HIER4X2_W12D_QUANT_MIN_BYTES="${B12X_PCIE_HIER4X2_W12D_QUANT_MIN_BYTES:-40960}"
+export B12X_PCIE_DMA_TWIN_PAIRS="${B12X_PCIE_DMA_TWIN_PAIRS:-0:7,1:4,2:6,3:5}"
+export B12X_PCIE_DMA_RING_ORDER="${B12X_PCIE_DMA_RING_ORDER:-0,3,1,2,7,4,6,5}"
+export B12X_PCIE_DMA_FP8="${B12X_PCIE_DMA_FP8:-i4_ring}"
+export B12X_PCIE_DMA_FUSED_WAIT="${B12X_PCIE_DMA_FUSED_WAIT:-0}"
+export B12X_PCIE_DMA_HIER4X2_2PHASE_AG_MAX_WIRE_BYTES="${B12X_PCIE_DMA_HIER4X2_2PHASE_AG_MAX_WIRE_BYTES:-1048576}"
+export B12X_PCIE_DMA_HIER4X2_2PHASE_RS_MAX_WIRE_BYTES="${B12X_PCIE_DMA_HIER4X2_2PHASE_RS_MAX_WIRE_BYTES:-0}"
+export B12X_SM89_MOE_PREFILL_THRESHOLD="${B12X_SM89_MOE_PREFILL_THRESHOLD:-256}"
 export B12X_SM89_W13D_SPLITK="${B12X_SM89_W13D_SPLITK:-auto}"
+export B12X_SM89_DSA_FUSED_RESIDENCY2="${B12X_SM89_DSA_FUSED_RESIDENCY2:-1}"
+export B12X_SM89_DSA_F16_MMA="${B12X_SM89_DSA_F16_MMA:-1}"
+export B12X_SM89_MOE_PREFILL_BN96="${B12X_SM89_MOE_PREFILL_BN96:-0}"
+export B12X_SM89_MOE_PREFILL_FUSED_CAST="${B12X_SM89_MOE_PREFILL_FUSED_CAST:-0}"
+export FLARE_SM89_EMBED_A2A="${FLARE_SM89_EMBED_A2A:-auto}"
+export FLARE_SM89_P2P_KV_GATHER="${FLARE_SM89_P2P_KV_GATHER:-sync}"
+export FLARE_SM89_P2P_KV_GATHER_MAX_FACTOR="${FLARE_SM89_P2P_KV_GATHER_MAX_FACTOR:-1}"
+export FLARE_SM89_ENGRAM_ALLGATHER_MIN_TOKENS="${FLARE_SM89_ENGRAM_ALLGATHER_MIN_TOKENS:-64}"
+export FLARE_SM89_PACKED_PROPOSAL_CAP="${FLARE_SM89_PACKED_PROPOSAL_CAP:-auto}"
+export FLARE_SM89_VERIFY_EXTEND_MIN_TOKENS="${FLARE_SM89_VERIFY_EXTEND_MIN_TOKENS:-auto}"
+export FLARE_SM89_FFN_SHARED_PREQUANT="${FLARE_SM89_FFN_SHARED_PREQUANT:-auto}"
+export FLARE_SM89_SHARED_MXFP8_HEAD="${FLARE_SM89_SHARED_MXFP8_HEAD:-1}"
+export FLARE_EXPORT_RECORD_TEMPLATE="${FLARE_EXPORT_RECORD_TEMPLATE:-1}"
 if [[ -n "${HF_HUB_OFFLINE:-}" ]]; then
     export HF_HUB_OFFLINE
 fi
@@ -93,6 +117,7 @@ exec ignition export "$MODEL_SOURCE" \
     --speculative-graph-budget "$SPEC_GRAPH_BUDGET" \
     --vocabulary-parallel-sampling \
     --markov-head-quantization fp8 \
+    --draft-head-quantization mxfp8 \
     --row-shard-prefill \
     --row-shard-attention \
     --steering-sidecar "$SIDECAR_PATH" \

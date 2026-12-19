@@ -93,27 +93,34 @@ def test_sm89_tp8_profile_invariants():
     assert p["deployment"] == "ad102-tp8"
     assert p["tensor_parallel"] == 8
     assert p["checkpoint"]["vision_always_on"] is True
-    assert p["knobs"]["prefill_chunk"] == 4096
+    assert p["knobs"]["prefill_chunk"] == 8192
     assert p["knobs"]["mla_compute_mode"] == "auto"
-    assert p["knobs"]["draft_head_quantization"] == "shared_bf16_target"
-    assert "--draft-head-quantization" not in p["export_argv"]
+    assert p["knobs"]["draft_head_quantization"] == "mxfp8"
+    didx = p["export_argv"].index("--draft-head-quantization")
+    assert p["export_argv"][didx + 1] == "mxfp8"
     assert "--image-concurrency" in p["export_argv"]
     assert "--steering-sidecar" in p["export_argv"]
-    assert p["knobs"]["prefix_ram"] == "256GiB"
-    assert p["knobs"]["prefix_disk"] == "off"
-    assert "--prefix-cache-disk" not in p["serve_argv"]
+    assert p["knobs"]["prefix_ram"] == "128GiB"
+    assert p["knobs"]["prefix_disk"] == "512GiB"
+    assert "--prefix-cache-disk" in p["serve_argv"]
+    assert "--prefix-cache-drain-on-shutdown=on" in p["serve_argv"]
     idx = p["serve_argv"].index("--prefix-cache-disk-limit")
-    assert p["serve_argv"][idx + 1] == "0"
+    assert p["serve_argv"][idx + 1] == "512GiB"
     assert p["export_env"]["CUDA_DEVICE_MAX_CONNECTIONS"] == "32"
     assert p["serve_env"]["CUDA_DEVICE_MAX_CONNECTIONS"] == "32"
-    assert p["export_env"]["B12X_PCIE_DMA_RING_ORDER"] == "0,1,2,3,5,7,6,4"
-    assert p["serve_env"]["B12X_PCIE_DMA_RING_ORDER"] == "0,1,2,3,5,7,6,4"
-    assert p["export_env"]["B12X_SM89_W13D_SPLITK"] == "auto"
-    assert p["serve_env"]["B12X_SM89_W13D_SPLITK"] == "auto"
+    assert p["export_env"]["B12X_PCIE_DMA_RING_ORDER"] == "0,3,1,2,7,4,6,5"
+    assert p["serve_env"]["B12X_PCIE_DMA_RING_ORDER"] == "0,3,1,2,7,4,6,5"
+    assert p["export_env"]["B12X_PCIE_DMA_FUSED_WAIT"] == "0"
+    assert p["serve_env"]["B12X_PCIE_DMA_FUSED_WAIT"] == "0"
+    assert p["export_env"]["B12X_SM89_DSA_F16_MMA"] == "1"
+    assert p["export_env"]["FLARE_SM89_SHARED_MXFP8_HEAD"] == "1"
+    assert p["export_env"]["FLARE_EXPORT_RECORD_TEMPLATE"] == "1"
     assert p["knobs"]["speculative_token_capacity"] == 128
     assert p["serve_env"]["FLARE_HOST_HUGETLB"] == "1"
+    assert p["serve_env"]["FLARE_COPY_GATE_DEFER_ACTIVE_PCT"] == "25"
     assert p["host_prechecks"]["dual_socket_numa_interleave"] is True
-    assert p["host_prechecks"]["nr_hugepages_2m_per_socket"] == 48_384
+    assert p["host_prechecks"]["nr_hugepages_2m_per_socket"] == 81_920
+    assert p["host_prechecks"]["disk_kv_disabled"] is False
     assert "--bypass-performance-check" in p["serve_argv"]
     assert "ForceP2P" in p["host_prechecks"]["bypass_performance_check_reason"]
     assert "./sm89-tp8/development-publisher.json" in p["serve_argv"]
@@ -126,10 +133,13 @@ def test_sm89_tp8_profile_invariants():
     for forbidden in ("--max-overlays", "--overlay", "--allow-untrusted", "--language-model-only", "--qos"):
         assert forbidden not in p["export_argv"]
         assert forbidden not in p["serve_argv"]
+    p_nodisk = profiles.render_profile("sm89-tp8", disk_kv_limit="0")
+    assert p_nodisk["knobs"]["prefix_disk"] == "off"
+    assert "--prefix-cache-disk" not in p_nodisk["serve_argv"]
     with pytest.raises(ValueError, match="prefill_chunk"):
-        profiles.render_profile("sm89-tp8", prefill_chunk=8192)
+        profiles.render_profile("sm89-tp8", prefill_chunk=16384)
     with pytest.raises(ValueError, match="disk_kv_limit"):
-        profiles.render_profile("sm89-tp8", disk_kv_limit="640GiB")
+        profiles.render_profile("sm89-tp8", disk_kv_limit="999GiB")
 
 
 def test_steering_sidecar_validator():
@@ -153,11 +163,11 @@ def test_steering_sidecar_validator():
 
 
 def test_dual_socket_hugepages_helper():
-    hp_ok = profiles.check_dual_socket_hugepages({0: 48_384, 1: 48_384})
+    hp_ok = profiles.check_dual_socket_hugepages({0: 81_920, 1: 81_920})
     assert hp_ok["ok"] is True
     assert hp_ok["numa_policy"] == "MPOL_INTERLEAVE"
 
-    hp_bad = profiles.check_dual_socket_hugepages({0: 48_384, 1: 0})
+    hp_bad = profiles.check_dual_socket_hugepages({0: 81_920, 1: 0})
     assert hp_bad["ok"] is False
     assert hp_bad["underprovisioned_nodes"] == [1]
 
@@ -167,5 +177,5 @@ def test_cli_outputs_valid_json(capsys):
     assert rc == 0
     out = json.loads(capsys.readouterr().out)
     assert out["target"] == "sm89-tp8"
-    assert out["knobs"]["prefill_chunk"] == 4096
+    assert out["knobs"]["prefill_chunk"] == 8192
     assert out["published_forks"]["flashinfer"]["branch"] == "sm89-ds41-1214"

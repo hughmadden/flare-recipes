@@ -1,25 +1,25 @@
 {
   "schema": "flare-dsf-1214-sources-lock-v1",
-  "updated_at_sydney": "2026-12-16T09:50:00+11:00",
-  "status": "published-sm89-tp8-wave2c-rc",
+  "updated_at_sydney": "2026-12-19T23:00:00+11:00",
+  "status": "published-sm89-tp8-wave4-rc",
   "published_forks": {
     "hyperflare-inference": {
       "repository": "hughmadden/hyperflare-inference",
       "url": "https://github.com/hughmadden/hyperflare-inference/tree/sm89-ds41-1214",
       "branch": "sm89-ds41-1214",
-      "commit": "2835d1433c6e8c36792b7938401afc680c93f848"
+      "commit": "376b95e0890fe7c2361305809dc744ce9abef056"
     },
     "hyperflare-recipes": {
       "repository": "hughmadden/hyperflare-recipes",
       "url": "https://github.com/hughmadden/hyperflare-recipes/tree/sm89-ds41-1214",
       "branch": "sm89-ds41-1214",
-      "commit": "ebda05f8115fa3a3a93eb5ca303570e3fb34742f"
+      "commit": "36db2e7fe30ccb481e3205af083987c74267b82d"
     },
     "flashinfer": {
       "repository": "hughmadden/flashinfer",
       "url": "https://github.com/hughmadden/flashinfer/tree/sm89-ds41-1214",
       "branch": "sm89-ds41-1214",
-      "commit": "31da676c3e76ebe80c8dbe10ecf09aec77ebed07"
+      "commit": "9fb3cc8ee86d37721cc962980d74b3b10caf5733"
     }
   },
   "upstream_baseline": {
@@ -142,7 +142,7 @@
     },
     "L2": {
       "name": "hw/sm89-tp8",
-      "qualification_status": "wave2c_qualified_6_of_6_nondisk_gates_pass",
+      "qualification_status": "wave4_rc_ship_ready_all_gates_pass",
       "public_branch": "sm89-ds41-1214",
       "target_hardware": "8x RTX 4090 D 48 GB (SM89) + 2x Independent TP8 scaling",
       "depends_on": [
@@ -175,7 +175,7 @@
           509
         ]
       },
-      "notes": "Published SM89 Ada Wave 2C stack on sm89-ds41-1214: fused steering residual (0-ULP bit-exact), ephemeral-scratch Wave 13D dense FP8 internal Split-K, SM89 3D linear scale passthrough (-183 launches/step), Wave 11A/12D Ada decode GEMVs, Hier-4+4/i6_ring 256 KiB wire-piece PCIe Gen4 collectives, Helios dual-socket NUMA/FUTEX/6-stratum + NUMA-pinned #836 offload workers + doctor.rs RmSetPCIERelaxedOrdering={1,2}, and arch-neutral upstream PRs (#368 and #1049 excluded)."
+      "notes": "Published SM89 Ada Wave 4 RC stack on sm89-ds41-1214: chunk=8192 prefill with hoisted-K/Q FP16-MMA SM89 DSA indexer (2.69x faster, q_tile=9), single-piece Ring1D i4_ring / hybrid 2-phase PCIe DMA (FUSED_WAIT=0) + Hier4x2 INT7 decode (>=40 KiB, custom twin pairs), row-shard embedding PreparedAllToAll + selective P2P KV gather, shared MXFP8 target+draft LM head, inline shared-FFN MXFP8 prequant, 8-stratum monotonic Helios scheduler, Host-VMM unaliased snapshots (0 VRAM backing pages), 2 MiB MAP_HUGETLB Selene RAM slab + zero-tax active-load copyout deferral + active-load SIGTERM NVMe shutdown drain, and FLARE_EXPORT_RECORD_TEMPLATE=1 template export."
     }
   }
 }

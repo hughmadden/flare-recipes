@@ -1,7 +1,7 @@
 """Declarative export and serve profile renderer for DeepSeek-V4.1-Flash-1214 (SM89 TP8).
 
 Renders a sanitized JSON plan for:
-  - sm89-tp8 : 8x RTX 4090 D 48 GB (SM89 Wave 2C RC, plus 2x Independent TP8 scaling)
+  - sm89-tp8 : 8x RTX 4090 D 48 GB (SM89 Wave 4 RC, plus 2x Independent TP8 scaling)
 
 Purely declarative: never executes commands, mutates trust stores, or contacts
 any remote service.
@@ -41,20 +41,19 @@ UPSTREAM_EXPORT_ALIAS = "deepseek-v4.1-flash-1214"
 
 PUBLISHED_BRANCH = "sm89-ds41-1214"
 PUBLISHED_COMMITS: dict[str, str] = {
-    "hyperflare-inference": "2835d1433c6e8c36792b7938401afc680c93f848",
-    "hyperflare-recipes": "ebda05f8115fa3a3a93eb5ca303570e3fb34742f",
-    "flashinfer": "31da676c3e76ebe80c8dbe10ecf09aec77ebed07",
+    "hyperflare-inference": "376b95e0890fe7c2361305809dc744ce9abef056",
+    "hyperflare-recipes": "36db2e7fe30ccb481e3205af083987c74267b82d",
+    "flashinfer": "9fb3cc8ee86d37721cc962980d74b3b10caf5733",
 }
 
 DEFAULT_PORTS: dict[str, int] = {
     "sm89-tp8": 18418,
 }
 
-# 188.88 GiB RAM Engram backed by 2 MiB MAP_HUGETLB (96,704 pages = 48,352/socket observed;
-# size >= 48,384 x 2 MiB pages per socket = 189.0 GiB total). Selene's 224.0 GiB split DRAM
-# prefix cache uses 4 KiB-pinned host RAM, so keeping nr_hugepages at ~189 GiB prevents OOM
-# on 512 GiB hosts (larger 1 TiB hosts may optionally pre-allocate more).
-ENGRAM_HUGEPAGES_2M_TOTAL = 96_768
+# 188.88 GiB RAM Engram + 113.6 GiB Selene RAM prefix cache both backed by 2 MiB MAP_HUGETLB
+# (size >= 81,920 x 2 MiB pages per socket = 320.0 GiB total on 1 TiB hosts; 48,384/socket =
+# 189.0 GiB covers RAM Engram alone with clean 4 KiB fallback for Selene on 512 GiB hosts).
+ENGRAM_HUGEPAGES_2M_TOTAL = 163_840
 ENGRAM_HUGEPAGES_2M_PER_SOCKET = ENGRAM_HUGEPAGES_2M_TOTAL // 2
 
 
@@ -89,28 +88,28 @@ SPECS: dict[str, ProfileSpec] = {
     "sm89-tp8": ProfileSpec(
         name="sm89-tp8",
         layer="L2",
-        hardware="8x RTX 4090 D 48 GB (SM89, Wave 2C RC)",
+        hardware="8x RTX 4090 D 48 GB (SM89, Wave 4 RC)",
         deployment="ad102-tp8",
         tensor_parallel=8,
         default_port=DEFAULT_PORTS["sm89-tp8"],
-        allowed_chunks=(4096,),
-        default_chunk=4096,
+        allowed_chunks=(4096, 8192),
+        default_chunk=8192,
         mla_compute_mode="auto",
-        draft_head_quantization=None,  # Ada shares BF16 target head with DSpark.
+        draft_head_quantization="mxfp8",  # Shared MXFP8 target+draft LM head on SM89 TP8.
         markov_head_quantization="fp8",
         export_reserve="0",
         serve_memory_limit="-2GiB",
         engram_storage="ram",
-        prefix_ram="256GiB",
-        prefix_disk_default=None,  # Disk KV OFF on SM89 TP8 by default.
-        prefix_disk_allowed=(),
+        prefix_ram="128GiB",
+        prefix_disk_default="512GiB",
+        prefix_disk_allowed=("64GiB", "256GiB", "512GiB", "1024GiB"),
         use_hugetlb=True,
         explicit_max_connections=32,
         speculative_token_capacity=128,
-        pcie_dma_ring_order="0,1,2,3,5,7,6,4",
+        pcie_dma_ring_order="0,3,1,2,7,4,6,5",
         w13d_splitk="auto",
         composition_note=(
-            "Single-node SM89 TP8 (published branch sm89-ds41-1214); scale 16x 4090 D as "
+            "Single-node SM89 TP8 (published branch sm89-ds41-1214, Wave 4 RC); scale 16x 4090 D as "
             "2x Independent TP8 behind a prefix-sticky router (TP16 and PP2xTP8 rejected)."
         ),
     ),
@@ -268,8 +267,12 @@ def render_profile(
     if chunk not in spec.allowed_chunks:
         raise ValueError(f"{target} allows prefill_chunk in {spec.allowed_chunks}, got {chunk}")
 
-    if disk_kv_limit is None or disk_kv_limit in ("0", "off"):
+    if disk_kv_limit is None:
+        effective_disk_kv = spec.prefix_disk_default
+    elif disk_kv_limit in ("0", "off"):
         effective_disk_kv = None
+    elif disk_kv_limit in spec.prefix_disk_allowed:
+        effective_disk_kv = disk_kv_limit
     else:
         raise ValueError(
             f"{target} disk_kv_limit {disk_kv_limit!r} not in allowed {spec.prefix_disk_allowed}"
@@ -310,6 +313,11 @@ def render_profile(
         "--speculative-graph-budget", "64",
         "--vocabulary-parallel-sampling",
         "--markov-head-quantization", spec.markov_head_quantization,
+        *(
+            ["--draft-head-quantization", spec.draft_head_quantization]
+            if spec.draft_head_quantization
+            else []
+        ),
         "--steering-sidecar", sidecar_path,
         "--row-shard-prefill", "--row-shard-attention",
     ]
@@ -347,22 +355,56 @@ def render_profile(
         "--mtp-adaptive-verification-alpha", "1",
         "--prefix-cache-memory", spec.prefix_ram,
         "--lossless-kv-compression", "off",
-        "--prefix-cache-disk-limit", "0",
+        "--prefix-cache-disk-limit", effective_disk_kv or "0",
+        *(
+            [
+                "--prefix-cache-disk", f"{work_root}/kv-cache",
+                "--prefix-cache-drain-on-shutdown=on",
+            ]
+            if effective_disk_kv
+            else []
+        ),
     ]
 
     export_env: dict[str, str] = {
         "HF_HUB_OFFLINE": "1",
         "CUDA_DEVICE_MAX_CONNECTIONS": str(spec.explicit_max_connections),
+        "B12X_ONESHOT_HIER4X2_QUANT": "int7",
+        "B12X_PCIE_HIER4X2_W12D_QUANT_MIN_BYTES": "40960",
+        "B12X_PCIE_DMA_TWIN_PAIRS": "0:7,1:4,2:6,3:5",
         "B12X_PCIE_DMA_RING_ORDER": spec.pcie_dma_ring_order,
+        "B12X_PCIE_DMA_FP8": "i4_ring",
+        "B12X_PCIE_DMA_FUSED_WAIT": "0",
+        "B12X_PCIE_DMA_HIER4X2_2PHASE_AG_MAX_WIRE_BYTES": "1048576",
+        "B12X_PCIE_DMA_HIER4X2_2PHASE_RS_MAX_WIRE_BYTES": "0",
+        "B12X_SM89_MOE_PREFILL_THRESHOLD": "256",
         "B12X_SM89_W13D_SPLITK": spec.w13d_splitk,
+        "B12X_SM89_DSA_FUSED_RESIDENCY2": "1",
+        "B12X_SM89_DSA_F16_MMA": "1",
+        "B12X_SM89_MOE_PREFILL_BN96": "0",
+        "B12X_SM89_MOE_PREFILL_FUSED_CAST": "0",
+        "FLARE_SM89_EMBED_A2A": "auto",
+        "FLARE_SM89_P2P_KV_GATHER": "sync",
+        "FLARE_SM89_P2P_KV_GATHER_MAX_FACTOR": "1",
+        "FLARE_SM89_ENGRAM_ALLGATHER_MIN_TOKENS": "64",
+        "FLARE_SM89_PACKED_PROPOSAL_CAP": "auto",
+        "FLARE_SM89_VERIFY_EXTEND_MIN_TOKENS": "auto",
+        "FLARE_SM89_FFN_SHARED_PREQUANT": "auto",
+        "FLARE_SM89_SHARED_MXFP8_HEAD": "1",
+        "FLARE_EXPORT_RECORD_TEMPLATE": "1",
     }
     serve_env: dict[str, str] = {
         "HF_HUB_OFFLINE": "1",
         "CUDA_DEVICE_MAX_CONNECTIONS": str(spec.explicit_max_connections),
         "B12X_PCIE_DMA_RING_ORDER": spec.pcie_dma_ring_order,
-        "B12X_SM89_W13D_SPLITK": spec.w13d_splitk,
+        "B12X_PCIE_DMA_TWIN_PAIRS": "0:7,1:4,2:6,3:5",
+        "B12X_PCIE_DMA_FP8": "i4_ring",
+        "B12X_PCIE_DMA_FUSED_WAIT": "0",
+        "B12X_PCIE_DMA_HIER4X2_2PHASE_AG_MAX_WIRE_BYTES": "1048576",
+        "B12X_PCIE_DMA_HIER4X2_2PHASE_RS_MAX_WIRE_BYTES": "0",
         # Auto-gated on nv_get_compound_order in /proc/kallsyms with clean 4K/THP fallback.
         "FLARE_HOST_HUGETLB": "1",
+        "FLARE_COPY_GATE_DEFER_ACTIVE_PCT": "25",
     }
 
     host_prechecks: dict[str, Any] = {
@@ -379,7 +421,7 @@ def render_profile(
         "dual_socket_numa_interleave": True,
         "nr_hugepages_2m_per_socket": ENGRAM_HUGEPAGES_2M_PER_SOCKET,
         "cuda_device_max_connections": 32,
-        "disk_kv_disabled": True,
+        "disk_kv_disabled": effective_disk_kv is None,
         "bypass_performance_check_reason": (
             "doctor.rs passes RmSetPCIERelaxedOrdering={1,2}, but stock-driver or "
             "gpu-unlock-ada consumer Ada hosts omit consumer ForceP2P RegistryDwords"
@@ -430,7 +472,7 @@ def render_profile(
         "knobs": {
             "prefill_chunk": chunk,
             "mla_compute_mode": spec.mla_compute_mode,
-            "draft_head_quantization": "shared_bf16_target",
+            "draft_head_quantization": spec.draft_head_quantization or "shared_bf16_target",
             "markov_head_quantization": spec.markov_head_quantization,
             "engram_storage": spec.engram_storage,
             "prefix_ram": spec.prefix_ram,

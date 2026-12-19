@@ -65,10 +65,11 @@ Transparent Huge Pages (`THP`) do **not** trigger the NVIDIA open kernel module'
 grep -q nv_get_compound_order /proc/kallsyms && echo "SUPPORTED" || echo "FALLBACK_TO_4K_THP"
 
 # 2. Pre-allocate 2 MiB hugepages balanced across NUMA nodes
-# Example: Dual-socket 8x RTX 4090 D host (189 GiB total = 48,384 x 2 MiB pages/socket for the 188.88 GiB RAM Engram;
-# Selene's 224 GiB split DRAM prefix cache currently uses 4K-pinned host RAM, so sizing to 48,384/socket avoids OOM on 512 GiB hosts)
-echo 48384 | sudo tee /sys/devices/system/node/node0/hugepages/hugepages-2048kB/nr_hugepages
-echo 48384 | sudo tee /sys/devices/system/node/node1/hugepages/hugepages-2048kB/nr_hugepages
+# Example: Dual-socket 8x RTX 4090 D host (Wave 4 RC puts BOTH 188.88 GiB RAM Engram AND Selene's 128 GiB
+# host prefix cache into 2 MiB MAP_HUGETLB -> 81,920 x 2 MiB pages/socket = 320 GiB total on 1 TiB hosts;
+# on 512 GiB hosts without HugeTLB prefix cache, 48,384/socket = 189 GiB covers RAM Engram alone)
+echo 81920 | sudo tee /sys/devices/system/node/node0/hugepages/hugepages-2048kB/nr_hugepages
+echo 81920 | sudo tee /sys/devices/system/node/node1/hugepages/hugepages-2048kB/nr_hugepages
 
 # Example: Single-socket / NUMA-0 4x RTX PRO 6000 host (~192 GiB for Engram = 98,304 x 2 MiB pages)
 # echo 98304 | sudo tee /sys/devices/system/node/node0/hugepages/hugepages-2048kB/nr_hugepages
