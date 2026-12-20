@@ -1,0 +1,25 @@
+area	repo	branch_or_ref	head	status	entries
+SM89	hyperflare-inference	fix/fix-api-a-20261220	98d1cf58	accepted	B031-B035,B011-B013
+SM89	hyperflare-inference	fix/fix-api-b-20261220	d50fbdee	accepted	B036-B042
+SM89	hyperflare-inference	fix/fix-api-c-20261220	e6215b37	accepted_partial	B043,B047,B048,B049; B044/B045 blocked; tests ignored
+SM89	hyperflare-inference	fix/fix-selene-a-20261220	af2b7525	accepted	B016-B023
+SM89	hyperflare-inference	fix/fix-selene-b-20261220	66215fa1	accepted	B025,B028,B029
+SM89	hyperflare-inference	fix/fix-stack-20261220	cea1c895	accepted	B011-B013
+SM89	hyperflare-inference	fix/fix-inference-extra-20261220	0ba0ccec	accepted	B064,B065
+SM89	hyperflare-inference	fix/fix-sched-20261220	c588b280	accepted_partial_open	B002,B003,B005,B007-B010 accepted; B006 test; B004 open
+SM89	hyperflare-recipes	fix/recipes-20261220	00012ae9	accepted_partial	B062,B063,B066,B067,B069; B067 execution blocked; B055 owner
+SM89	flashinfer	fix/kernels-a-20261220	bd47b4fc2	accepted	B071
+SM89	flashinfer	fix/fix-kernels-b-20261220	638b9cc13	accepted_partial	B073; B072 GPU_REQUIRED; B074 blocked
+SM89	flashinfer	fix/fix-kernels-c-20261220	a01c9b77c	accepted_partial	B075-B090 accepted; B087 rollback accepted, deferred opt blocked
+SM120	hyperflare-inference	fix/sm120-inf-20261220	a8d70c5f	accepted_partial_open	SM120-IR-01/02/05/06/07 accepted; IR-03/04 open
+SM120	hyperflare-recipes	fix/sm120-recipes-20261220	88cf234b	accepted	SM120-IR recipe changes
+SM120	flashinfer	fix/sm120-fi-20261220	8ffe7ae75	accepted	SM120-BFIX-01..07
+SM121	hyperflare-inference	fix/sm121-inf-20261220	647d84c7	accepted_cpu_static	SM121-IR-01..06
+SM121	hyperflare-recipes	fix/sm121-recipes-20261220	fef919e9	accepted_cpu_static	SM121-IR recipe clamp
+SM121	flashinfer	fix/sm121-fi-20261220	3565e73e5	accepted_cpu_static	SM121-FI-01..05
+portability	hyperflare-inference	sm120-ds41-1220	628c141e	ported_base	19 SM89 fixes
+portability	hyperflare-inference	sm121-ds41-1220	5112bad6	ported_base	19 SM89 fixes
+portability	hyperflare-recipes	sm120-ds41-1220	bb8f6a8c	ported_base	19 SM89 fixes
+portability	hyperflare-recipes	sm121-ds41-1220	a53b1c20	ported_base	19 SM89 fixes
+portability	flashinfer	sm120-ds41-1220	4715a9e1b	ported_base	19 SM89 fixes
+portability	flashinfer	sm121-ds41-1220	320a7dbce	ported_base	19 SM89 fixes

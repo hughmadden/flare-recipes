@@ -3,7 +3,8 @@
 **A test-first bug hunt across Flare/HyperFlare inference, recipes and FlashInfer for DeepSeek-V4.1-Flash on SM89, with 22 independently reviewed fork-local fixes.**
 
 - **Public artifacts:** 22 issues + 22 open fork-local PRs in the `hughmadden/*` forks, 22 fix branches, 3 campaign integration test branches, and the companion [test matrix](test_matrix.tsv).
-- **Status:** campaign complete on SM89; nothing submitted upstream; no production endpoints modified. SM120/SM121 expansion is scoped but not yet run (see [Next: SM120 and SM121](#next-sm120-and-sm121)).
+- **Extension artifacts:** fork-local branches for the remaining SM89 fixes and SM120/SM121 portability/fixes, plus [EXTENSION.md](EXTENSION.md) and [extension_matrix.tsv](extension_matrix.tsv).
+- **Status:** original SM89 campaign complete; **follow-on extension delivered 2026-12-20** — 59 of 66 remaining SM89 entries accepted CPU/static, SM120/SM121 portability and Blackwell fixes reviewed, and fork-local branches published (see [EXTENSION.md](EXTENSION.md) and [extension_matrix.tsv](extension_matrix.tsv)). Nothing submitted upstream; no production endpoints modified.
 - **Attribution:** every finding below is tied to the upstream Flare/fork PR, commit or community source that motivated it; upstream code and weights remain subject to their own licenses.
 
 ---
@@ -19,6 +20,7 @@
 | Guards / non-reproductions | **3** PASS (T046, T050, T070) |
 | Tests not built | **3** (T018, T023, T064 — worker timeouts) |
 | Reviewed fixes | **22** — 8 inference, 9 recipes, 5 flashinfer; 24 local commits |
+| Extension (2026-12-20) | **59/66** remaining SM89 entries accepted CPU/static; SM120 7 BFIX + 5 IR accepted (IR-03/04 open); SM121 5 FI + 6 IR accepted CPU/static (hardware gates open) — see [EXTENSION.md](EXTENSION.md) |
 | Upstream submissions | **0** — all issues/PRs live in our public forks pending maintainer approval |
 
 ### Findings by area
@@ -109,6 +111,8 @@ B061 looked like a clean SM89 shape-contract fix, but two independent reviewers 
 ---
 
 ## Next: SM120 and SM121
+
+**Delivered 2026-12-20:** this follow-on was executed. See [EXTENSION.md](EXTENSION.md) for the SM120/SM121 portability matrix, Blackwell fixes, remaining SM89 fixes, branch heads, review dispositions and open blockers. The original scoping notes are retained below as history.
 
 The same infrastructure is ready to expand to Blackwell, but this is a follow-on campaign, not a rerun:
 
