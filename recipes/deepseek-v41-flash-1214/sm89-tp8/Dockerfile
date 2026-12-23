@@ -1,12 +1,12 @@
 # syntax=docker/dockerfile:1
 # Reproducible CUDA 13.2 container build for DeepSeek-V4.1-Flash-1214
-# Target: SM89 TP8 (8x RTX 4090 D 48 GB, Ada Lovelace — Wave 4 RC)
+# Target: SM89 TP8 (8x RTX 4090 D 48 GB, Ada Lovelace — Unified Rebaseline v3)
 #
-# Builds directly from our published public sm89-ds41-1214 fork branches
-# (pinned to the exact verified Wave 4 RC commit SHAs below):
-#   - https://github.com/hughmadden/hyperflare-inference/tree/sm89-ds41-1214
-#   - https://github.com/hughmadden/hyperflare-recipes/tree/sm89-ds41-1214
-#   - https://github.com/hughmadden/flashinfer/tree/sm89-ds41-1214
+# Builds directly from our published public unified-ds41-20261222 fork branches
+# (release tag: ds41-1214-unified-v3, pinned to exact silicon-verified SHAs):
+#   - https://github.com/hughmadden/hyperflare-inference/tree/unified-ds41-20261222
+#   - https://github.com/hughmadden/hyperflare-recipes/tree/unified-ds41-20261222
+#   - https://github.com/hughmadden/flashinfer/tree/unified-ds41-20261222
 #
 # Build out of the box (no --build-arg overrides required):
 #   docker build -t flare-ds41-1214-sm89:latest ./sm89-tp8
@@ -14,11 +14,11 @@
 FROM nvidia/cuda:13.2.1-devel-ubuntu24.04
 
 ARG FLASHINFER_REPO=https://github.com/hughmadden/flashinfer.git
-ARG FLASHINFER_REF=9fb3cc8ee86d37721cc962980d74b3b10caf5733
+ARG FLASHINFER_REF=41340752797f12a52b7647dfd7314d3dbf20d162
 ARG HYPERFLARE_RECIPES_REPO=https://github.com/hughmadden/hyperflare-recipes.git
-ARG HYPERFLARE_RECIPES_REF=36db2e7fe30ccb481e3205af083987c74267b82d
+ARG HYPERFLARE_RECIPES_REF=c1ac089338146c1bc77f4a480f2adefd4b6890da
 ARG HYPERFLARE_INFERENCE_REPO=https://github.com/hughmadden/hyperflare-inference.git
-ARG HYPERFLARE_INFERENCE_REF=376b95e0890fe7c2361305809dc744ce9abef056
+ARG HYPERFLARE_INFERENCE_REF=105fb60a1e5e1b093225a0be8a47796b4e8bb04f
 
 ENV DEBIAN_FRONTEND=noninteractive \
     CUDA_HOME=/usr/local/cuda \

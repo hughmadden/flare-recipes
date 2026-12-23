@@ -1,0 +1,22 @@
+# Flare configuration template for DeepSeek-V4.1-Flash-1214 on SM121 TP4
+# Hardware: 4x NVIDIA DGX Spark GB10 128 GB UMA (switched 200 GbE RoCEv2)
+#
+# Place all caches on each node's local NVMe filesystem.
+# Adjust [roce].devices to match `ibv_devinfo -l` on your DGX Spark hosts.
+# export.sh and serve.sh expand ${FLARE_CACHE_DIR} automatically.
+
+[paths]
+hub_cache = "${FLARE_CACHE_DIR}/inputs/hub"
+kernel_cache = "${FLARE_CACHE_DIR}/sm121-tp4/kernels"
+core_cache = "${FLARE_CACHE_DIR}/sm121-tp4/cores"
+export_staging = "${FLARE_CACHE_DIR}/sm121-tp4/staging"
+
+[memory]
+reserve = "4G"
+
+[preparation]
+checkpoint_token_file = "${FLARE_CACHE_DIR}/home/.config/flare/agent.token"
+
+[roce]
+devices = ["rocep1s0f1", "roceP2p1s0f1"]
+traffic_class = 106

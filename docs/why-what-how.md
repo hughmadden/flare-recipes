@@ -70,13 +70,14 @@ Monolithic "everything forks" rot quickly as upstream `flashinfer`, `hyperflare-
 
 ```mermaid
 flowchart LR
-    UP["Upstream Main<br/>hyperflare-inference<br/>hyperflare-recipes<br/>flashinfer"] --> L0["L0: common/runtime<br/>• io_uring <=6.8 fix (#1026)<br/>• Policy-honoring Engram RAM (#1060)<br/>• FLARE_HOST_HUGETLB=1 (auto-gated)<br/>• Locked dual-alias steering<br/>• RTX 4090 D PCI ID (0x2685)"]
+    UP["Upstream Main (2026-12-20)<br/>hyperflare-inference<br/>hyperflare-recipes<br/>flashinfer"] --> L0["L0: common/runtime (unified-ds41-20261222)<br/>• Pure Leviathan Copy-Drafting (W=16/32/64)<br/>• True unclamped greedy T=0.0 + 6 bug PRs<br/>• FLARE_HOST_HUGETLB=1 (auto-gated)<br/>• Fail-closed HTTP+gRPC dual aliases + Auto gateway<br/>• RTX 4090 D PCI ID (0x2685)"]
     L0 --> L1["SM120 (Blackwell)<br/>Runs upstream directly!<br/>--row-shard-prefill + chunk=8192"]
-    L0 --> L2["Published: sm89-ds41-1214 (SM89 TP8, Wave 4 RC)<br/>Hoisted-K/Q FP16-MMA DSA + chunk=8192 + MXFP8 head<br/>Hier4x2 INT7 decode + Ring1D i4_ring FUSED_WAIT=0<br/>Host-VMM snapshots + 2 MiB HugeTLB RAM + NVMe drain"]
+    L0 --> L2["L2: sm89-tp8 (ds41-1214-unified-v3)<br/>Autotuned Stream-K wo_projection + FP16-MMA DSA<br/>Hier4x2 INT7 + Ring1D i4_ring + MXFP8 head<br/>Host-VMM snapshots + 2 MiB HugeTLB + NVMe drain"]
+    L0 --> L3["L3: sm121-tp4 (ds41-1214-unified-v3)<br/>4x DGX Spark GB10 switched 200 GbE RoCEv2<br/>512 B O_DIRECT Disk Engram + 8 GiB mlock RowCache<br/>48-SM FusedRouterTopK + GlobalKVTap + 22.97M UMA KV"]
 ```
 
 ### Why This Layering Pays Off
-1. **Only fork where silicon requires it:** On Blackwell (`SM120`), upstream Flare `main` already delivers `47–49k` TTFT (`51.3k` GPU-only) prefill out of the box with `--row-shard-prefill --row-shard-attention --prefill-chunk-size 8192`, so we only publish our Ada `SM89` port (`sm89-ds41-1214`).
+1. **Only fork where silicon requires it:** On Blackwell (`SM120`), upstream Flare `main` already delivers `47–49k` TTFT (`51.3k` GPU-only) prefill out of the box with `--row-shard-prefill --row-shard-attention --prefill-chunk-size 8192`, so our unified fork (`unified-ds41-20261222`, tag `ds41-1214-unified-v3`) targets `SM89 TP8` (`L2`) and `SM121 TP4` (`L3`).
 2. **Small, auditable rebases:** Stripping retired experiments (such as custom `--max-overlays` forks now superseded by upstream `--steering-sidecar`) keeps the full Ada `SM89` rebase across all three repositories small, isolated to `is_sm89` / `pre_hopper` device guards, and clean to rebase onto future upstream drops.
 3. **One-variable `A/B/A` discipline:** Experimental kernel and scheduler batches never land mixed with baseline bring-up; they enter only after clean baseline qualification passes all release gates.
 
@@ -111,7 +112,9 @@ All scripts, configuration templates, and documentation in this repository are l
 | **DeepSeek AI** | [`deepseek-ai/DeepSeek-V4.1-Flash-1214`](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) and `DeepSeek-V4.1-Flash-1017` MoE + Engram + MoonViT models. |
 | **Qwen / Alibaba Cloud** | `Qwen/Qwen4-35B-A3B` hybrid Gated DeltaNet + QSA MoE model and 27-layer BF16 ViT Vision tower. |
 | **`MiaAI-Lab`, `Morrowmake`, & Ash Hart (`TensorFold` / `flashnext`)** | Native `chunk_gated_delta_rule_sm80` GDN prefill kernel, `Qwen4-35B-FP8-DGX-Spark` single-Spark prefill inspiration, `TensorFold` Wave 3/4 kernel/scheduler ideas (`plain8`, fused HC, low-C full draft), `Mia-AiLab/Ergo-1.1T-EXL3-4x-DGX-Sparks` (`2.50 bpw`), and `TFQ5`. |
-| **`@jcartu`** | `WARMIND` per-layer orthogonal attention steering methodology and pure-safetensors steering sidecars ([`jcartu/WARMIND-1214-Steering-Sidecar`](https://huggingface.co/jcartu/WARMIND-1214-Steering-Sidecar), Qwen4 WARMIND). |
+| **`@jcartu`** | `WARMIND` per-layer orthogonal attention steering methodology, pure-safetensors steering sidecars ([`jcartu/WARMIND-1214-Steering-Sidecar`](https://huggingface.co/jcartu/WARMIND-1214-Steering-Sidecar), Qwen4 WARMIND), and `serve/warmind_gateway.py` ([`jcartu/WARMIND`](https://github.com/jcartu/WARMIND)) powering our fail-closed 3-model `WARMIND-Auto` gateway. |
+| **Bonelli Systems (`Pico v2`)** | [`bonellisystems/DeepSeek-V4.1-Flash-Pico-4x-DGX-Spark`](https://github.com/bonellisystems/DeepSeek-V4.1-Flash-Pico-4x-DGX-Spark) lossless inspirations: sub-page `512 B` `O_DIRECT` + `5 ms` APST keepalive + `mlock` Disk Engram, 4-gram prompt-lookup & OpenAI `prediction` copy-drafting, 48-SM `FusedRouterTopK`, and `B > 1` packed burst prefill CED. |
+| **Brandon M. Music (`LocalSpark`)** *(compute donated by **Lambda Labs**)* | [`brandonmmusic-max/LocalSpark`](https://github.com/brandonmmusic-max/LocalSpark) & [`brandonmusic/DeepSeek-V4.1-Flash-1214-LocalSpark-FLARE`](https://huggingface.co/brandonmusic/DeepSeek-V4.1-Flash-1214-LocalSpark-FLARE): opt-in Stage-1 `GlobalKVTap` + distilled MTP drafter bridge inspired by NVIDIA NVLabs SoloSpec. |
 | **`@0xBakeer` & `@jasontitus` (`sliderforthewin`)** | `Loop4-HC v3.0` (`Qwen4-35B-A3B` zero-LoRA Depth-AttnRes `T=3` looping) and `Looped-DeepSeek-V4.1-Flash` (`LoopCD-Hidden`). |
 | **`RadixArk` & `eidonix`** | `Qwen4-35B-A3B-Dflash2` (`W=8` speculative drafter) and `Qwen4-35B-A3B-MXFP8` comparison baseline. |
 | **`dangermoose` / Turquoise Bay AI** | [`HexInt6 / HexInt8 (HX6/HX8)`](https://turquoisebay.ai/share/hexint6/) quantization format and [`dangermoose/Qwen4-35B-A3B-HX6`](https://huggingface.co/dangermoose/Qwen4-35B-A3B-HX6) weights, SM89/SM120/SM121 Flare ports, Elastic VMM v2, and reproducible benchmark reports. |

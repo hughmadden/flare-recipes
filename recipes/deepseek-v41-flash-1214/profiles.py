@@ -1,7 +1,8 @@
-"""Declarative export and serve profile renderer for DeepSeek-V4.1-Flash-1214 (SM89 TP8).
+"""Declarative export and serve profile renderer for DeepSeek-V4.1-Flash-1214.
 
 Renders a sanitized JSON plan for:
-  - sm89-tp8 : 8x RTX 4090 D 48 GB (SM89 Wave 4 RC, plus 2x Independent TP8 scaling)
+  - sm89-tp8  : 8x RTX 4090 D 48 GB (SM89 TP8, Unified v3 + 2x Independent TP8 scaling)
+  - sm121-tp4 : 4x NVIDIA DGX Spark GB10 128 GB UMA (SM121 TP4, switched 200 GbE RoCEv2, Unified v3)
 
 Purely declarative: never executes commands, mutates trust stores, or contacts
 any remote service.
@@ -23,6 +24,7 @@ LOCK_PATH = ROOT / "sources.lock.json"
 
 STOCK_ALIAS = "DeepSeek-V4.1-Flash-1214"
 WARMIND_ALIAS = "DeepSeek-V4.1-Flash-1214-Uncensored"
+AUTO_ALIAS = "DeepSeek-V4.1-Flash-1214-Auto"
 SERVED_ALIASES: dict[str, float] = {
     STOCK_ALIAS: 0.0,
     WARMIND_ALIAS: 1.0,
@@ -39,15 +41,17 @@ CHECKPOINT_REPO = "deepseek-ai/DeepSeek-V4.1-Flash-1214"
 CHECKPOINT_REVISION = "1589ebaad349c28fa53ee02584ff0b48c1728522"
 UPSTREAM_EXPORT_ALIAS = "deepseek-v4.1-flash-1214"
 
-PUBLISHED_BRANCH = "sm89-ds41-1214"
+PUBLISHED_BRANCH = "unified-ds41-20261222"
+PUBLISHED_TAG = "ds41-1214-unified-v3"
 PUBLISHED_COMMITS: dict[str, str] = {
-    "hyperflare-inference": "376b95e0890fe7c2361305809dc744ce9abef056",
-    "hyperflare-recipes": "36db2e7fe30ccb481e3205af083987c74267b82d",
-    "flashinfer": "9fb3cc8ee86d37721cc962980d74b3b10caf5733",
+    "hyperflare-inference": "105fb60a1e5e1b093225a0be8a47796b4e8bb04f",
+    "hyperflare-recipes": "c1ac089338146c1bc77f4a480f2adefd4b6890da",
+    "flashinfer": "41340752797f12a52b7647dfd7314d3dbf20d162",
 }
 
 DEFAULT_PORTS: dict[str, int] = {
     "sm89-tp8": 18418,
+    "sm121-tp4": 8000,
 }
 
 # 188.88 GiB RAM Engram + 113.6 GiB Selene RAM prefix cache both backed by 2 MiB MAP_HUGETLB
@@ -64,6 +68,7 @@ class ProfileSpec:
     hardware: str
     deployment: str
     tensor_parallel: int
+    multi_host_roce: bool
     default_port: int
     allowed_chunks: tuple[int, ...]
     default_chunk: int
@@ -73,14 +78,19 @@ class ProfileSpec:
     export_reserve: str
     serve_memory_limit: str
     engram_storage: str
+    engram_workers: int | None
+    engram_cache_size: str | None
     prefix_ram: str
     prefix_disk_default: str | None
     prefix_disk_allowed: tuple[str, ...]
+    prefix_disk_drain: str
     use_hugetlb: bool
     explicit_max_connections: int | None
     speculative_token_capacity: int
-    pcie_dma_ring_order: str
-    w13d_splitk: str
+    speculative_graph_budget: int
+    pcie_dma_ring_order: str | None
+    w13d_splitk: str | None
+    judge_timeout_s: float
     composition_note: str
 
 
@@ -88,9 +98,10 @@ SPECS: dict[str, ProfileSpec] = {
     "sm89-tp8": ProfileSpec(
         name="sm89-tp8",
         layer="L2",
-        hardware="8x RTX 4090 D 48 GB (SM89, Wave 4 RC)",
+        hardware="8x RTX 4090 D 48 GB (SM89, Unified v3)",
         deployment="ad102-tp8",
         tensor_parallel=8,
+        multi_host_roce=False,
         default_port=DEFAULT_PORTS["sm89-tp8"],
         allowed_chunks=(4096, 8192),
         default_chunk=8192,
@@ -100,17 +111,58 @@ SPECS: dict[str, ProfileSpec] = {
         export_reserve="0",
         serve_memory_limit="-2GiB",
         engram_storage="ram",
+        engram_workers=None,
+        engram_cache_size=None,
         prefix_ram="128GiB",
         prefix_disk_default="512GiB",
-        prefix_disk_allowed=("64GiB", "256GiB", "512GiB", "1024GiB"),
+        prefix_disk_allowed=("64GiB", "256GiB", "320GiB", "512GiB", "1024GiB"),
+        prefix_disk_drain="on",
         use_hugetlb=True,
         explicit_max_connections=32,
         speculative_token_capacity=128,
+        speculative_graph_budget=64,
         pcie_dma_ring_order="0,3,1,2,7,4,6,5",
         w13d_splitk="auto",
+        judge_timeout_s=3.5,
         composition_note=(
-            "Single-node SM89 TP8 (published branch sm89-ds41-1214, Wave 4 RC); scale 16x 4090 D as "
-            "2x Independent TP8 behind a prefix-sticky router (TP16 and PP2xTP8 rejected)."
+            "Single-node SM89 TP8 (branch unified-ds41-20261222, tag ds41-1214-unified-v3); "
+            "scale 16x 4090 D as 2x Independent TP8 behind a prefix-sticky router "
+            "(TP16 and PP2xTP8 rejected)."
+        ),
+    ),
+    "sm121-tp4": ProfileSpec(
+        name="sm121-tp4",
+        layer="L3",
+        hardware="4x NVIDIA DGX Spark GB10 128 GB UMA (SM121 TP4, switched 200 GbE RoCEv2, Unified v3)",
+        deployment="gb10-tp4",
+        tensor_parallel=4,
+        multi_host_roce=True,
+        default_port=DEFAULT_PORTS["sm121-tp4"],
+        allowed_chunks=(4096, 8192),
+        default_chunk=8192,
+        mla_compute_mode="bf16",
+        draft_head_quantization="nvfp4",  # Stock MXFP8 draft body + #570 norm-weighted MSE NVFP4 draft head.
+        markov_head_quantization="fp8",
+        export_reserve="4G",
+        serve_memory_limit="-10GiB",
+        engram_storage="disk",
+        engram_workers=2,
+        engram_cache_size="8GiB",
+        prefix_ram="0",
+        prefix_disk_default="192G",
+        prefix_disk_allowed=("64G", "128G", "192G", "256G"),
+        prefix_disk_drain="120s",
+        use_hugetlb=False,
+        explicit_max_connections=None,
+        speculative_token_capacity=256,
+        speculative_graph_budget=80,
+        pcie_dma_ring_order=None,
+        w13d_splitk=None,
+        judge_timeout_s=5.0,
+        composition_note=(
+            "4-node switched 200 GbE RoCEv2 SM121 TP4 cluster (branch unified-ds41-20261222, "
+            "tag ds41-1214-unified-v3); requires vm.nr_hugepages=0, --roce-switch-only, "
+            "512 B O_DIRECT Disk Engram (--embedding-table-workers 2), and --prefix-cache-memory 0."
         ),
     ),
 }
@@ -121,6 +173,8 @@ def load_sources_lock(path: Path = LOCK_PATH) -> dict[str, Any]:
     data = json.loads(path.read_text(encoding="utf-8"))
     if data.get("schema") != "flare-dsf-1214-sources-lock-v1":
         raise ValueError(f"unexpected sources.lock.json schema: {data.get('schema')!r}")
+    if data.get("release_tag") != PUBLISHED_TAG:
+        raise ValueError(f"sources.lock.json release_tag mismatch: {data.get('release_tag')!r}")
     sidecar = data["model"]["steering_sidecar"]
     if sidecar["sha256"] != SIDECAR_SHA256:
         raise ValueError("sources.lock.json steering sidecar SHA-256 mismatch")
@@ -132,6 +186,8 @@ def load_sources_lock(path: Path = LOCK_PATH) -> dict[str, Any]:
             raise ValueError(f"sources.lock.json published_forks[{repo!r}] commit mismatch")
         if forks.get(repo, {}).get("branch") != PUBLISHED_BRANCH:
             raise ValueError(f"sources.lock.json published_forks[{repo!r}] branch mismatch")
+        if forks.get(repo, {}).get("tag") != PUBLISHED_TAG:
+            raise ValueError(f"sources.lock.json published_forks[{repo!r}] tag mismatch")
     return data
 
 
@@ -253,12 +309,14 @@ def render_profile(
     host: str = "127.0.0.1",
     core_path: str = "{core_safetensors}",
     sidecar_path: str = f"./inputs/sidecars/{SIDECAR_FILENAME}",
+    global_kv_tap_path: str | None = None,
+    rendezvous: str = "<RANK0_ROCE_IP>:29800",
     source_path: str | None = None,
     executable: str = "flare",
     alias_flag: str = "--model-alias",
     check_sidecar: bool = False,
 ) -> dict[str, Any]:
-    """Render a declarative export + serve profile for sm89-tp8."""
+    """Render a declarative export + serve profile for sm89-tp8 or sm121-tp4."""
     if target not in SPECS:
         raise ValueError(f"unknown target {target!r}; expected one of {sorted(SPECS)}")
     spec = SPECS[target]
@@ -289,20 +347,46 @@ def render_profile(
     lock = load_sources_lock()
     work_root = f"./{target}"
     config_path = f"{work_root}/config.toml"
-    config_toml = (
-        f"[memory]\n"
-        f'reserve = "{spec.export_reserve}"\n\n'
-        f"[paths]\n"
-        f'hub_cache = "./inputs/hub"\n'
-        f'core_cache = "{work_root}/cores"\n'
-        f'kernel_cache = "{work_root}/kernels"\n'
-    )
+
+    if spec.multi_host_roce:
+        config_toml = (
+            f"[paths]\n"
+            f'hub_cache = "./inputs/hub"\n'
+            f'core_cache = "{work_root}/cores"\n'
+            f'kernel_cache = "{work_root}/kernels"\n\n'
+            f"[memory]\n"
+            f'reserve = "{spec.export_reserve}"\n\n'
+            f"[roce]\n"
+            f'devices = ["rocep1s0f1", "roceP2p1s0f1"]\n'
+            f"traffic_class = 106\n"
+        )
+    else:
+        config_toml = (
+            f"[memory]\n"
+            f'reserve = "{spec.export_reserve}"\n\n'
+            f"[paths]\n"
+            f'hub_cache = "./inputs/hub"\n'
+            f'core_cache = "{work_root}/cores"\n'
+            f'kernel_cache = "{work_root}/kernels"\n\n'
+            f"[preparation]\n"
+            f"compile_workers = 24\n"
+            f'autotune_effort = "default"\n'
+        )
 
     export_source = source_path if source_path is not None else UPSTREAM_EXPORT_ALIAS
+    if spec.multi_host_roce:
+        export_placement = [
+            "--ranks", str(spec.tensor_parallel),
+            "--rendezvous", rendezvous,
+            "--gpus", "0",
+        ]
+    else:
+        export_placement = ["--gpus", f"0-{spec.tensor_parallel - 1}"]
+
     export_argv = [
         "ignition", "export", export_source,
         "--config", config_path,
-        "--gpus", f"0-{spec.tensor_parallel - 1}",
+        *export_placement,
         "--max-concurrency", "32",
         "--image-concurrency", "4",
         "--prefill-chunk-size", str(chunk),
@@ -310,7 +394,7 @@ def render_profile(
         "--mla-compute-mode", spec.mla_compute_mode,
         "--mtp-draft-tokens", "7",
         "--speculative-token-capacity", str(spec.speculative_token_capacity),
-        "--speculative-graph-budget", "64",
+        "--speculative-graph-budget", str(spec.speculative_graph_budget),
         "--vocabulary-parallel-sampling",
         "--markov-head-quantization", spec.markov_head_quantization,
         *(
@@ -318,7 +402,14 @@ def render_profile(
             if spec.draft_head_quantization
             else []
         ),
+        *(
+            ["--global-kv-tap-checkpoint", global_kv_tap_path]
+            if global_kv_tap_path
+            else []
+        ),
         "--steering-sidecar", sidecar_path,
+        "--copy-drafting",
+        "--packed-prefill",
         "--row-shard-prefill", "--row-shard-attention",
     ]
     if source_path is None:
@@ -329,17 +420,47 @@ def render_profile(
         "--publisher-keys", f"{work_root}/development-publisher.json",
         "--trust-store", f"{work_root}/approved/trust.toml",
     ]
+
+    if spec.multi_host_roce:
+        serve_placement = [
+            "--rank", "0",
+            "--rendezvous", rendezvous,
+            "--gpus", "0",
+            "--roce-switch-only",
+        ]
+    else:
+        serve_placement = [
+            "--deployment", spec.deployment,
+            "--tensor-parallel", str(spec.tensor_parallel),
+            "--gpus", ",".join(str(i) for i in range(spec.tensor_parallel)),
+            # Consumer Ada hosts without ForceP2P RegistryDwords (stock driver or gpu-unlock-ada)
+            # pass RmSetPCIERelaxedOrdering={1,2} in doctor.rs but still require this flag.
+            "--bypass-performance-check",
+        ]
+
+    engram_args = ["--embedding-table-storage", spec.engram_storage]
+    if spec.engram_storage == "disk":
+        engram_args.extend(["--embedding-table-resident-scales"])
+        if spec.engram_cache_size:
+            engram_args.extend(["--embedding-table-cache-size", spec.engram_cache_size])
+        if spec.engram_workers is not None:
+            engram_args.extend(["--embedding-table-workers", str(spec.engram_workers)])
+
+    disk_args: list[str] = []
+    if effective_disk_kv:
+        disk_args.extend([
+            "--prefix-cache-disk", f"{work_root}/kv-cache",
+            f"--prefix-cache-drain-on-shutdown={spec.prefix_disk_drain}",
+        ])
+        if spec.multi_host_roce:
+            disk_args.extend(["--prefix-cache-max-age", "168h"])
+
     serve_argv = [
         executable, "run", core_path,
         *trust_args,
-        "--deployment", spec.deployment,
-        "--tensor-parallel", str(spec.tensor_parallel),
-        "--gpus", ",".join(str(i) for i in range(spec.tensor_parallel)),
+        *serve_placement,
         "--offline",
         "--verify-weights",
-        # Consumer Ada hosts without ForceP2P RegistryDwords (stock driver or gpu-unlock-ada)
-        # pass RmSetPCIERelaxedOrdering={1,2} in doctor.rs but still require this flag.
-        "--bypass-performance-check",
         "--host", host,
         "--port", str(effective_port),
         "--no-advertise",
@@ -349,87 +470,104 @@ def render_profile(
         f"--memory-limit={spec.serve_memory_limit}",
         "--kv-cache-limit", "memory",
         "--kv-cache-extend", "off",
-        "--embedding-table-storage", spec.engram_storage,
+        *engram_args,
         "--mtp-draft-tokens", "7",
         "--mtp-adaptive-verification",
-        "--mtp-adaptive-verification-alpha", "1",
+        *(["--mtp-adaptive-verification-alpha", "1"] if not spec.multi_host_roce else []),
         "--prefix-cache-memory", spec.prefix_ram,
         "--lossless-kv-compression", "off",
-        "--prefix-cache-disk-limit", effective_disk_kv or "0",
         *(
-            [
-                "--prefix-cache-disk", f"{work_root}/kv-cache",
-                "--prefix-cache-drain-on-shutdown=on",
-            ]
-            if effective_disk_kv
+            ["--prefix-cache-disk-limit", effective_disk_kv or "0"]
+            if (effective_disk_kv or not spec.multi_host_roce)
             else []
         ),
+        *disk_args,
     ]
 
-    export_env: dict[str, str] = {
-        "HF_HUB_OFFLINE": "1",
-        "CUDA_DEVICE_MAX_CONNECTIONS": str(spec.explicit_max_connections),
-        "B12X_ONESHOT_HIER4X2_QUANT": "int7",
-        "B12X_PCIE_HIER4X2_W12D_QUANT_MIN_BYTES": "40960",
-        "B12X_PCIE_DMA_TWIN_PAIRS": "0:7,1:4,2:6,3:5",
-        "B12X_PCIE_DMA_RING_ORDER": spec.pcie_dma_ring_order,
-        "B12X_PCIE_DMA_FP8": "i4_ring",
-        "B12X_PCIE_DMA_FUSED_WAIT": "0",
-        "B12X_PCIE_DMA_HIER4X2_2PHASE_AG_MAX_WIRE_BYTES": "1048576",
-        "B12X_PCIE_DMA_HIER4X2_2PHASE_RS_MAX_WIRE_BYTES": "0",
-        "B12X_SM89_MOE_PREFILL_THRESHOLD": "256",
-        "B12X_SM89_W13D_SPLITK": spec.w13d_splitk,
-        "B12X_SM89_DSA_FUSED_RESIDENCY2": "1",
-        "B12X_SM89_DSA_F16_MMA": "1",
-        "B12X_SM89_MOE_PREFILL_BN96": "0",
-        "B12X_SM89_MOE_PREFILL_FUSED_CAST": "0",
-        "FLARE_SM89_EMBED_A2A": "auto",
-        "FLARE_SM89_P2P_KV_GATHER": "sync",
-        "FLARE_SM89_P2P_KV_GATHER_MAX_FACTOR": "1",
-        "FLARE_SM89_ENGRAM_ALLGATHER_MIN_TOKENS": "64",
-        "FLARE_SM89_PACKED_PROPOSAL_CAP": "auto",
-        "FLARE_SM89_VERIFY_EXTEND_MIN_TOKENS": "auto",
-        "FLARE_SM89_FFN_SHARED_PREQUANT": "auto",
-        "FLARE_SM89_SHARED_MXFP8_HEAD": "1",
-        "FLARE_EXPORT_RECORD_TEMPLATE": "1",
-    }
-    serve_env: dict[str, str] = {
-        "HF_HUB_OFFLINE": "1",
-        "CUDA_DEVICE_MAX_CONNECTIONS": str(spec.explicit_max_connections),
-        "B12X_PCIE_DMA_RING_ORDER": spec.pcie_dma_ring_order,
-        "B12X_PCIE_DMA_TWIN_PAIRS": "0:7,1:4,2:6,3:5",
-        "B12X_PCIE_DMA_FP8": "i4_ring",
-        "B12X_PCIE_DMA_FUSED_WAIT": "0",
-        "B12X_PCIE_DMA_HIER4X2_2PHASE_AG_MAX_WIRE_BYTES": "1048576",
-        "B12X_PCIE_DMA_HIER4X2_2PHASE_RS_MAX_WIRE_BYTES": "0",
-        # Auto-gated on nv_get_compound_order in /proc/kallsyms with clean 4K/THP fallback.
-        "FLARE_HOST_HUGETLB": "1",
-        "FLARE_COPY_GATE_DEFER_ACTIVE_PCT": "25",
-    }
-
-    host_prechecks: dict[str, Any] = {
-        "self_export_operator_key_only": True,
-        "allow_untrusted_forbidden": True,
-        "publisher_keys_path": f"{work_root}/development-publisher.json",
-        "trust_store_path": f"{work_root}/approved/trust.toml",
-        "trust_enrollment_note": (
-            "ignition export emits development-publisher.json beside config.toml; "
-            "complete one-time interactive TTY trust approval (or one-time local "
-            "fingerprint approval) to populate approved/trust.toml before unattended serve."
-        ),
-        "hugetlb_kallsyms_gate": "grep -q nv_get_compound_order /proc/kallsyms",
-        "dual_socket_numa_interleave": True,
-        "nr_hugepages_2m_per_socket": ENGRAM_HUGEPAGES_2M_PER_SOCKET,
-        "cuda_device_max_connections": 32,
-        "disk_kv_disabled": effective_disk_kv is None,
-        "bypass_performance_check_reason": (
-            "doctor.rs passes RmSetPCIERelaxedOrdering={1,2}, but stock-driver or "
-            "gpu-unlock-ada consumer Ada hosts omit consumer ForceP2P RegistryDwords"
-        ),
-    }
+    if spec.multi_host_roce:
+        export_env: dict[str, str] = {
+            "HF_HUB_OFFLINE": "1",
+        }
+        serve_env: dict[str, str] = {
+            "HF_HUB_OFFLINE": "1",
+        }
+        host_prechecks: dict[str, Any] = {
+            "self_export_operator_key_only": True,
+            "allow_untrusted_forbidden": True,
+            "publisher_keys_path": f"{work_root}/development-publisher.json",
+            "trust_store_path": f"{work_root}/approved/trust.toml",
+            "vm_nr_hugepages_must_be_zero": True,
+            "cpuidle_lpi_states_disabled": [1, 2, 3],
+            "roce_switch_only": True,
+            "disk_kv_disabled": effective_disk_kv is None,
+            "gb10_forbidden_tools": ["mstlink", "mlxlink", "mlxconfig", "mstflint"],
+        }
+    else:
+        assert spec.pcie_dma_ring_order is not None and spec.w13d_splitk is not None
+        export_env = {
+            "HF_HUB_OFFLINE": "1",
+            "CUDA_DEVICE_MAX_CONNECTIONS": str(spec.explicit_max_connections),
+            "B12X_ONESHOT_HIER4X2_QUANT": "int7",
+            "B12X_PCIE_HIER4X2_W12D_QUANT_MIN_BYTES": "40960",
+            "B12X_PCIE_DMA_TWIN_PAIRS": "0:7,1:4,2:6,3:5",
+            "B12X_PCIE_DMA_RING_ORDER": spec.pcie_dma_ring_order,
+            "B12X_PCIE_DMA_FP8": "i4_ring",
+            "B12X_PCIE_DMA_FUSED_WAIT": "0",
+            "B12X_PCIE_DMA_HIER4X2_2PHASE_AG_MAX_WIRE_BYTES": "1048576",
+            "B12X_PCIE_DMA_HIER4X2_2PHASE_RS_MAX_WIRE_BYTES": "0",
+            "B12X_SM89_MOE_PREFILL_THRESHOLD": "256",
+            "B12X_SM89_W13D_SPLITK": spec.w13d_splitk,
+            "B12X_SM89_DSA_FUSED_RESIDENCY2": "1",
+            "B12X_SM89_DSA_F16_MMA": "1",
+            "B12X_SM89_MOE_PREFILL_BN96": "0",
+            "B12X_SM89_MOE_PREFILL_FUSED_CAST": "0",
+            "FLARE_SM89_EMBED_A2A": "auto",
+            "FLARE_SM89_P2P_KV_GATHER": "sync",
+            "FLARE_SM89_P2P_KV_GATHER_MAX_FACTOR": "1",
+            "FLARE_SM89_ENGRAM_ALLGATHER_MIN_TOKENS": "64",
+            "FLARE_SM89_PACKED_PROPOSAL_CAP": "auto",
+            "FLARE_SM89_VERIFY_EXTEND_MIN_TOKENS": "auto",
+            "FLARE_SM89_FFN_SHARED_PREQUANT": "auto",
+            "FLARE_SM89_SHARED_MXFP8_HEAD": "1",
+            "FLARE_EXPORT_RECORD_TEMPLATE": "1",
+        }
+        serve_env = {
+            "HF_HUB_OFFLINE": "1",
+            "CUDA_DEVICE_MAX_CONNECTIONS": str(spec.explicit_max_connections),
+            "B12X_PCIE_DMA_RING_ORDER": spec.pcie_dma_ring_order,
+            "B12X_PCIE_DMA_TWIN_PAIRS": "0:7,1:4,2:6,3:5",
+            "B12X_PCIE_DMA_FP8": "i4_ring",
+            "B12X_PCIE_DMA_FUSED_WAIT": "0",
+            "B12X_PCIE_DMA_HIER4X2_2PHASE_AG_MAX_WIRE_BYTES": "1048576",
+            "B12X_PCIE_DMA_HIER4X2_2PHASE_RS_MAX_WIRE_BYTES": "0",
+            # Auto-gated on nv_get_compound_order in /proc/kallsyms with clean 4K/THP fallback.
+            "FLARE_HOST_HUGETLB": "1",
+            "FLARE_COPY_GATE_DEFER_ACTIVE_PCT": "25",
+        }
+        host_prechecks = {
+            "self_export_operator_key_only": True,
+            "allow_untrusted_forbidden": True,
+            "publisher_keys_path": f"{work_root}/development-publisher.json",
+            "trust_store_path": f"{work_root}/approved/trust.toml",
+            "trust_enrollment_note": (
+                "ignition export emits development-publisher.json beside config.toml; "
+                "complete one-time interactive TTY trust approval (or one-time local "
+                "fingerprint approval) to populate approved/trust.toml before unattended serve."
+            ),
+            "hugetlb_kallsyms_gate": "grep -q nv_get_compound_order /proc/kallsyms",
+            "dual_socket_numa_interleave": True,
+            "nr_hugepages_2m_per_socket": ENGRAM_HUGEPAGES_2M_PER_SOCKET,
+            "cuda_device_max_connections": 32,
+            "disk_kv_disabled": effective_disk_kv is None,
+            "bypass_performance_check_reason": (
+                "doctor.rs passes RmSetPCIERelaxedOrdering={1,2}, but stock-driver or "
+                "gpu-unlock-ada consumer Ada hosts omit consumer ForceP2P RegistryDwords"
+            ),
+        }
 
     return {
         "schema": "flare-dsf-1214-profile-v1",
+        "release_tag": PUBLISHED_TAG,
         "target": target,
         "layer": spec.layer,
         "hardware": spec.hardware,
@@ -440,6 +578,7 @@ def render_profile(
             repo: {
                 "url": info["url"],
                 "branch": info["branch"],
+                "tag": info["tag"],
                 "commit": info["commit"],
             }
             for repo, info in lock["published_forks"].items()
@@ -466,21 +605,31 @@ def render_profile(
         },
         "alias_lock": {
             "mandatory": True,
-            "client_core_parameters_policy": "reject_400",
+            "client_core_parameters_policy": "reject_400_and_grpc_permission_denied",
             "aliases": dict(SERVED_ALIASES),
+            "optional_auto_gateway": {
+                "model_id": AUTO_ALIAS,
+                "script": "./gateway/serve-gateway.sh",
+                "judge_timeout_s": spec.judge_timeout_s,
+            },
         },
         "knobs": {
             "prefill_chunk": chunk,
             "mla_compute_mode": spec.mla_compute_mode,
             "draft_head_quantization": spec.draft_head_quantization or "shared_bf16_target",
             "markov_head_quantization": spec.markov_head_quantization,
+            "copy_drafting": True,
+            "packed_prefill": True,
+            "global_kv_tap": global_kv_tap_path or "optional",
             "engram_storage": spec.engram_storage,
+            "engram_workers": spec.engram_workers,
             "prefix_ram": spec.prefix_ram,
             "prefix_disk": effective_disk_kv or "off",
             "kv_cache_extend": "off",
             "max_concurrency": 32,
             "mtp_draft_tokens": 7,
             "speculative_token_capacity": spec.speculative_token_capacity,
+            "speculative_graph_budget": spec.speculative_graph_budget,
         },
         "host_prechecks": host_prechecks,
         "config_path": config_path,
@@ -501,6 +650,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--core", dest="core_path", default="{core_safetensors}")
     parser.add_argument("--sidecar", dest="sidecar_path", default=f"./inputs/sidecars/{SIDECAR_FILENAME}")
+    parser.add_argument("--global-kv-tap", dest="global_kv_tap_path", default=None)
+    parser.add_argument("--rendezvous", default="<RANK0_ROCE_IP>:29800")
     parser.add_argument("--source", dest="source_path", default=None)
     parser.add_argument("--executable", default="flare")
     parser.add_argument("--alias-flag", default="--model-alias")
@@ -515,6 +666,8 @@ def main(argv: list[str] | None = None) -> int:
             host=args.host,
             core_path=args.core_path,
             sidecar_path=args.sidecar_path,
+            global_kv_tap_path=args.global_kv_tap_path,
+            rendezvous=args.rendezvous,
             source_path=args.source_path,
             executable=args.executable,
             alias_flag=args.alias_flag,

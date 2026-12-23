@@ -1,45 +1,49 @@
 {
   "schema": "flare-dsf-1214-sources-lock-v1",
-  "updated_at_sydney": "2026-12-19T23:00:00+11:00",
-  "status": "published-sm89-tp8-wave4-rc",
+  "updated_at_sydney": "2026-12-23T12:15:00+11:00",
+  "status": "published-unified-sm89-tp8-sm121-tp4-v3",
+  "release_tag": "ds41-1214-unified-v3",
   "published_forks": {
     "hyperflare-inference": {
       "repository": "hughmadden/hyperflare-inference",
-      "url": "https://github.com/hughmadden/hyperflare-inference/tree/sm89-ds41-1214",
-      "branch": "sm89-ds41-1214",
-      "commit": "376b95e0890fe7c2361305809dc744ce9abef056"
+      "url": "https://github.com/hughmadden/hyperflare-inference/tree/unified-ds41-20261222",
+      "branch": "unified-ds41-20261222",
+      "tag": "ds41-1214-unified-v3",
+      "commit": "105fb60a1e5e1b093225a0be8a47796b4e8bb04f"
     },
     "hyperflare-recipes": {
       "repository": "hughmadden/hyperflare-recipes",
-      "url": "https://github.com/hughmadden/hyperflare-recipes/tree/sm89-ds41-1214",
-      "branch": "sm89-ds41-1214",
-      "commit": "36db2e7fe30ccb481e3205af083987c74267b82d"
+      "url": "https://github.com/hughmadden/hyperflare-recipes/tree/unified-ds41-20261222",
+      "branch": "unified-ds41-20261222",
+      "tag": "ds41-1214-unified-v3",
+      "commit": "c1ac089338146c1bc77f4a480f2adefd4b6890da"
     },
     "flashinfer": {
       "repository": "hughmadden/flashinfer",
-      "url": "https://github.com/hughmadden/flashinfer/tree/sm89-ds41-1214",
-      "branch": "sm89-ds41-1214",
-      "commit": "9fb3cc8ee86d37721cc962980d74b3b10caf5733"
+      "url": "https://github.com/hughmadden/flashinfer/tree/unified-ds41-20261222",
+      "branch": "unified-ds41-20261222",
+      "tag": "ds41-1214-unified-v3",
+      "commit": "41340752797f12a52b7647dfd7314d3dbf20d162"
     }
   },
   "upstream_baseline": {
     "hyperflare-inference": {
       "repository": "NVIDIA/hyperflare-inference",
-      "commit": "15547d84c9c1b04e965df2614c223a0ed7325a37",
-      "commit_date_utc": "2026-12-14T17:54:34Z",
-      "subject": "orbit: Skip endpoints without IPv4 when planning TCP transfers (#1073)"
+      "commit": "6d336de60246c0ec262083c249ea340d1891505b",
+      "commit_date_utc": "2026-12-20T21:36:54Z",
+      "subject": "fix(helios): constrain required and named tool_choice during generation for non-DSML tool parsers (#1281)"
     },
     "hyperflare-recipes": {
       "repository": "local-inference-lab/hyperflare-recipes",
-      "commit": "58c86ad8f931b2b603a00323cc8a009b7f67c981",
-      "commit_date_utc": "2026-12-14T18:04:49Z",
-      "subject": "Store Gemma 4 sliding-window KV caches in circular continuation rows (#16)"
+      "commit": "d89a0efe0251458229d691783758ecde8fe0d7f6",
+      "commit_date_utc": "2026-12-20T21:50:19Z",
+      "subject": "perf(mhc,deepseek41): add paced TMA L2 prefetch and SM121 RoCE TP3/TP4 policy (#493)"
     },
     "flashinfer": {
       "repository": "local-inference-lab/flashinfer",
-      "commit": "03328b4a663864ef233962fa633f28043ef5acdd",
-      "commit_date_utc": "2026-12-14T18:48:27Z",
-      "subject": "fix(b12x): align SM121 M128 promotion with external_route_plan and update 128x256x64 regex (#523)",
+      "commit": "84fa0d615efcf8432e3884a4983c3f2909bc15b6",
+      "commit_date_utc": "2026-12-20T21:38:40Z",
+      "subject": "perf(b12x/attention): add grouped planar-FP8 decode route to dsa_indexer (#610)",
       "gitlinks": {
         "3rdparty/cccl": "16bd510c9b712e82b0ab6cbb630d8e29ba1f7116",
         "3rdparty/cutlass": "b46b16d003484063bca4ed365e44095c4c6ed633",
@@ -88,6 +92,26 @@
       "pure_data_only": true,
       "policy_note": "Consume pure safetensors steering data only; never install pre-compiled third-party .flare binaries or untrusted publisher keys."
     },
+    "global_kv_tap_optional": {
+      "repository": "brandonmusic/DeepSeek-V4.1-Flash-1214-LocalSpark-FLARE",
+      "branch": "gb202",
+      "revision": "fd61330db9663c027c82c19da7f3bbd8cb89b7c1",
+      "code_repository": "brandonmmusic-max/LocalSpark",
+      "compute_sponsor": "Lambda Labs",
+      "recommended_targets": [
+        "sm121-tp4"
+      ],
+      "opt_in_targets": [
+        "sm89-tp8"
+      ],
+      "files": [
+        "global_kv_tap.safetensors",
+        "mtp_merged.safetensors",
+        "global_kv_tap_config.json"
+      ],
+      "pure_data_only": true,
+      "policy_note": "Extract only the ~460 MiB Stage-1 safetensors delta (7 global_kv_tap tensors + 13 merged FP8 MTP linears) into a canonical directory passed to --global-kv-tap-checkpoint."
+    },
     "served_aliases": {
       "stock": {
         "model_id": "DeepSeek-V4.1-Flash-1214",
@@ -98,6 +122,13 @@
         "model_id": "DeepSeek-V4.1-Flash-1214-Uncensored",
         "steering_scale": 1.0,
         "client_override_policy": "reject_400"
+      },
+      "auto": {
+        "model_id": "DeepSeek-V4.1-Flash-1214-Auto",
+        "mode": "fail_closed_refusal_escalation_gateway",
+        "gateway_dir": "gateway/",
+        "attribution": "jcartu/WARMIND (serve/warmind_gateway.py)",
+        "behavior": "Tries locked 0.0 alias first; escalates to locked 1.0 alias only on Stage-1 lexical + Stage-2 non-thinking JSON judge refusal confirmation."
       }
     }
   },
@@ -105,16 +136,30 @@
     "L0": {
       "name": "common/runtime",
       "repository": "hughmadden/hyperflare-inference",
-      "branch": "sm89-ds41-1214",
+      "branch": "unified-ds41-20261222",
       "included_upstream_prs": [
-        1026,
-        1060
+        1285,
+        1291,
+        1294,
+        1295,
+        1299,
+        1300,
+        1301,
+        1268
+      ],
+      "included_campaign_fixes": [
+        "DSF-B001",
+        "DSF-B053",
+        "DSF-B057",
+        "DSF-B060",
+        "DSF-B082",
+        "DSF-B091"
       ],
       "local_patches": [
         {
-          "id": "hugetlb-engram",
+          "id": "hugetlb-engram-and-selene",
           "env": "FLARE_HOST_HUGETLB=1",
-          "scope": "helios/src/engram/reader.rs + eos",
+          "scope": "helios/src/engram/reader.rs + selene/src/slab.rs + eos",
           "invariants": [
             "Round mmap/cudaHostRegister/munmap length to 2 MiB.",
             "Do not call mprotect(PROT_READ) before cudaHostRegister (FOLL_WRITE).",
@@ -123,12 +168,20 @@
           ]
         },
         {
-          "id": "mandatory-alias-lock",
-          "scope": "helios/src/server/{models,request}.rs + flare-cli",
+          "id": "mandatory-alias-lock-http-and-grpc",
+          "scope": "helios/src/server/{models,request,grpc}.rs + flare-cli",
           "invariants": [
             "Pin --model-alias DeepSeek-V4.1-Flash-1214=steering_scale=0.0 and DeepSeek-V4.1-Flash-1214-Uncensored=steering_scale=1.0 (do not pass shadowed --served-model-name).",
-            "Advertise locked descriptor core_parameters=[{name: steering_scale, default: val, range: {min: val, max: val}, locked: true}] on /v1/models.",
-            "Reject (HTTP 400) any client-supplied core_parameters (dict, {}, null) or missing model on aliased routes, and HTTP 404 on unknown models (blocks spoofing and float-sweep cache DoS)."
+            "Reject (HTTP 400 / gRPC PermissionDenied status 7) any client-supplied core_parameters override on locked aliases and HTTP 404 on unknown models."
+          ]
+        },
+        {
+          "id": "pure-leviathan-copy-drafting-and-greedy-t0",
+          "scope": "helios/src/scheduler/{copy_draft.rs,rounds.rs} + heliopause + ignition/components/sampling.py",
+          "invariants": [
+            "Decouple exact Leviathan POINT_MASS_PROPOSAL copy-drafting (W=16/32/64) with 5-word FP32 target-supported recovery onto clean-room #589 vocabulary sampling (zero Coupled Gumbel / CF_MLP).",
+            "Drain two-frame pipeline once for PlanOrigin::Discovery of unmeasured wide copy-only graphs.",
+            "Accept true unclamped temperature=0.0 in export metadata and runtime sampling (0 clamp events)."
           ]
         },
         {
@@ -142,40 +195,27 @@
     },
     "L2": {
       "name": "hw/sm89-tp8",
-      "qualification_status": "wave4_rc_ship_ready_all_gates_pass",
-      "public_branch": "sm89-ds41-1214",
+      "qualification_status": "unified_v3_ship_ready_all_gates_pass",
+      "public_branch": "unified-ds41-20261222",
+      "release_tag": "ds41-1214-unified-v3",
       "target_hardware": "8x RTX 4090 D 48 GB (SM89) + 2x Independent TP8 scaling",
       "depends_on": [
         "L0"
       ],
       "self_export_only": true,
-      "included_arch_neutral_prs": {
-        "hyperflare-inference": [
-          836,
-          978,
-          989,
-          998,
-          1088,
-          1093,
-          1094,
-          1099,
-          1113
-        ],
-        "hyperflare-recipes": [
-          403,
-          406,
-          409,
-          430,
-          431,
-          434
-        ],
-        "flashinfer": [
-          504,
-          507,
-          509
-        ]
-      },
-      "notes": "Published SM89 Ada Wave 4 RC stack on sm89-ds41-1214: chunk=8192 prefill with hoisted-K/Q FP16-MMA SM89 DSA indexer (2.69x faster, q_tile=9), single-piece Ring1D i4_ring / hybrid 2-phase PCIe DMA (FUSED_WAIT=0) + Hier4x2 INT7 decode (>=40 KiB, custom twin pairs), row-shard embedding PreparedAllToAll + selective P2P KV gather, shared MXFP8 target+draft LM head, inline shared-FFN MXFP8 prequant, 8-stratum monotonic Helios scheduler, Host-VMM unaliased snapshots (0 VRAM backing pages), 2 MiB MAP_HUGETLB Selene RAM slab + zero-tax active-load copyout deferral + active-load SIGTERM NVMe shutdown drain, and FLARE_EXPORT_RECORD_TEMPLATE=1 template export."
+      "notes": "Unified SM89 TP8 stack (branch unified-ds41-20261222, tag ds41-1214-unified-v3): autotuned export (autotune_effort=default, 5,441 measured / 0 rejected) with wo_projection Stream-K a16_split_k!=1 fix (413407527), chunk=8192 prefill with hoisted-K/Q FP16-MMA SM89 DSA indexer, Ring1D i4_ring (FUSED_WAIT=0) + Hier4x2 INT7 decode (>=40 KiB), shared MXFP8 target+draft LM head, Pure Leviathan Copy-Drafting (W=16/32/64, 2,115.8 tok/s), Packed Prefill, Host-VMM unaliased snapshots, 2 MiB MAP_HUGETLB Selene RAM + persistent NVMe/Optane KV (750 ms 300k cold-restart reload), 6/6 qualification gates + standalone zero-tax + 24/24 quality + 12/12 KLD PASS."
+    },
+    "L3": {
+      "name": "hw/sm121-tp4",
+      "qualification_status": "unified_v3_ship_ready_5of5_gates_pass",
+      "public_branch": "unified-ds41-20261222",
+      "release_tag": "ds41-1214-unified-v3",
+      "target_hardware": "4x NVIDIA DGX Spark GB10 128 GB UMA (SM121 TP4, switched 200 GbE RoCEv2)",
+      "depends_on": [
+        "L0"
+      ],
+      "self_export_only": true,
+      "notes": "Unified SM121 TP4 stack (branch unified-ds41-20261222, tag ds41-1214-unified-v3): stock MXFP8 draft body + #570 norm-weighted MSE NVFP4 draft head (dropping MXFP4 drafter / Coupled Gumbel / CF_MLP / CERT to cure LIL regression), opt-in Stage-1 LocalSpark GlobalKVTap + distilled MTP, sub-page 512 B O_DIRECT + 5 ms APST keepalive + 8 GiB mlock RowCache Disk Engram (--embedding-table-workers 2, 512.000 B/read, VmSwap=0 B), 48-SM FusedRouterTopK, B>1 packed burst prefill CED, Pure Leviathan Copy-Drafting (500.1 prompt / 516.1 greedy 2048/2048 parity / 554.4 tok/s T=0.7), 22.97M live UMA KV + 192 GiB/node NVMe L3 (193.91 ms 300k cold-restart reload), 5/5 qualification gates + 56/56 Vision+Tools PASS."
     }
   }
 }

@@ -1,4 +1,4 @@
-"""Offline unit tests for the sanitized DeepSeek-V4.1-Flash-1214 SM89 TP8 profile renderer."""
+"""Offline unit tests for the sanitized DeepSeek-V4.1-Flash-1214 SM89 TP8 & SM121 TP4 profile renderer."""
 
 from __future__ import annotations
 
@@ -54,17 +54,19 @@ def _build_synthetic_sidecar(
     return struct.pack("<Q", len(header_bytes)) + header_bytes + bytes(payload)
 
 
-def test_sources_lock_pins_match_published_sm89_contract():
+def test_sources_lock_pins_match_published_unified_contract():
     lock = profiles.load_sources_lock()
+    assert lock["release_tag"] == "ds41-1214-unified-v3"
     up = lock["upstream_baseline"]
-    assert up["hyperflare-inference"]["commit"] == "15547d84c9c1b04e965df2614c223a0ed7325a37"
-    assert up["hyperflare-recipes"]["commit"] == "58c86ad8f931b2b603a00323cc8a009b7f67c981"
-    assert up["flashinfer"]["commit"] == "03328b4a663864ef233962fa633f28043ef5acdd"
+    assert up["hyperflare-inference"]["commit"] == "6d336de60246c0ec262083c249ea340d1891505b"
+    assert up["hyperflare-recipes"]["commit"] == "d89a0efe0251458229d691783758ecde8fe0d7f6"
+    assert up["flashinfer"]["commit"] == "84fa0d615efcf8432e3884a4983c3f2909bc15b6"
     forks = lock["published_forks"]
     for repo, sha in profiles.PUBLISHED_COMMITS.items():
-        assert forks[repo]["branch"] == "sm89-ds41-1214"
+        assert forks[repo]["branch"] == "unified-ds41-20261222"
+        assert forks[repo]["tag"] == "ds41-1214-unified-v3"
         assert forks[repo]["commit"] == sha
-        assert forks[repo]["url"] == f"https://github.com/hughmadden/{repo}/tree/sm89-ds41-1214"
+        assert forks[repo]["url"] == f"https://github.com/hughmadden/{repo}/tree/unified-ds41-20261222"
     ckpt = lock["model"]["checkpoint"]
     assert ckpt["repository"] == "deepseek-ai/DeepSeek-V4.1-Flash-1214"
     assert ckpt["revision"] == "1589ebaad349c28fa53ee02584ff0b48c1728522"
@@ -72,11 +74,12 @@ def test_sources_lock_pins_match_published_sm89_contract():
     sidecar = lock["model"]["steering_sidecar"]
     assert sidecar["revision"].startswith("5f0776ccd270")
     assert sidecar["sha256"] == profiles.SIDECAR_SHA256
-    assert set(lock["layers"]) == {"L0", "L2"}
+    assert set(lock["layers"]) == {"L0", "L2", "L3"}
 
 
-def test_dockerfile_pins_match_sources_lock():
-    dockerfile = (Path(__file__).resolve().parent / "sm89-tp8" / "Dockerfile").read_text(encoding="utf-8")
+@pytest.mark.parametrize("target_dir", ["sm89-tp8", "sm121-tp4"])
+def test_dockerfile_pins_match_sources_lock(target_dir: str):
+    dockerfile = (Path(__file__).resolve().parent / target_dir / "Dockerfile").read_text(encoding="utf-8")
     lock = profiles.load_sources_lock()
     forks = lock["published_forks"]
     assert f"ARG FLASHINFER_REPO=https://github.com/{forks['flashinfer']['repository']}.git" in dockerfile
@@ -89,6 +92,7 @@ def test_dockerfile_pins_match_sources_lock():
 
 def test_sm89_tp8_profile_invariants():
     p = profiles.render_profile("sm89-tp8")
+    assert p["release_tag"] == "ds41-1214-unified-v3"
     assert p["layer"] == "L2"
     assert p["deployment"] == "ad102-tp8"
     assert p["tensor_parallel"] == 8
@@ -96,10 +100,15 @@ def test_sm89_tp8_profile_invariants():
     assert p["knobs"]["prefill_chunk"] == 8192
     assert p["knobs"]["mla_compute_mode"] == "auto"
     assert p["knobs"]["draft_head_quantization"] == "mxfp8"
+    assert p["knobs"]["copy_drafting"] is True
+    assert p["knobs"]["packed_prefill"] is True
+    assert 'autotune_effort = "default"' in p["config_toml"]
     didx = p["export_argv"].index("--draft-head-quantization")
     assert p["export_argv"][didx + 1] == "mxfp8"
     assert "--image-concurrency" in p["export_argv"]
     assert "--steering-sidecar" in p["export_argv"]
+    assert "--copy-drafting" in p["export_argv"]
+    assert "--packed-prefill" in p["export_argv"]
     assert p["knobs"]["prefix_ram"] == "128GiB"
     assert p["knobs"]["prefix_disk"] == "512GiB"
     assert "--prefix-cache-disk" in p["serve_argv"]
@@ -127,10 +136,17 @@ def test_sm89_tp8_profile_invariants():
     assert "./sm89-tp8/approved/trust.toml" in p["serve_argv"]
     assert f"{profiles.STOCK_ALIAS}=steering_scale=0.0" in p["serve_argv"]
     assert f"{profiles.WARMIND_ALIAS}=steering_scale=1.0" in p["serve_argv"]
-    assert f"{profiles.STOCK_ALIAS}:steering_scale=0.0" not in p["serve_argv"]
-    assert f"{profiles.WARMIND_ALIAS}:steering_scale=1.0" not in p["serve_argv"]
+    assert p["alias_lock"]["optional_auto_gateway"]["model_id"] == profiles.AUTO_ALIAS
     assert "--served-model-name" not in p["serve_argv"]
-    for forbidden in ("--max-overlays", "--overlay", "--allow-untrusted", "--language-model-only", "--qos"):
+    for forbidden in (
+        "--max-overlays",
+        "--overlay",
+        "--allow-untrusted",
+        "--language-model-only",
+        "--qos",
+        "--coupled-gumbel-speculation",
+        "--certified-lm-head",
+    ):
         assert forbidden not in p["export_argv"]
         assert forbidden not in p["serve_argv"]
     p_nodisk = profiles.render_profile("sm89-tp8", disk_kv_limit="0")
@@ -140,6 +156,47 @@ def test_sm89_tp8_profile_invariants():
         profiles.render_profile("sm89-tp8", prefill_chunk=16384)
     with pytest.raises(ValueError, match="disk_kv_limit"):
         profiles.render_profile("sm89-tp8", disk_kv_limit="999GiB")
+
+
+def test_sm121_tp4_profile_invariants():
+    p = profiles.render_profile("sm121-tp4", global_kv_tap_path="./inputs/localspark-stage1")
+    assert p["release_tag"] == "ds41-1214-unified-v3"
+    assert p["layer"] == "L3"
+    assert p["deployment"] == "gb10-tp4"
+    assert p["tensor_parallel"] == 4
+    assert p["checkpoint"]["vision_always_on"] is True
+    assert p["knobs"]["prefill_chunk"] == 8192
+    assert p["knobs"]["mla_compute_mode"] == "bf16"
+    assert p["knobs"]["draft_head_quantization"] == "nvfp4"
+    assert p["knobs"]["copy_drafting"] is True
+    assert p["knobs"]["packed_prefill"] is True
+    assert p["knobs"]["engram_storage"] == "disk"
+    assert p["knobs"]["engram_workers"] == 2
+    assert p["knobs"]["prefix_ram"] == "0"
+    assert p["knobs"]["prefix_disk"] == "192G"
+    assert "--ranks" in p["export_argv"]
+    assert "--copy-drafting" in p["export_argv"]
+    assert "--packed-prefill" in p["export_argv"]
+    assert "--global-kv-tap-checkpoint" in p["export_argv"]
+    assert "--roce-switch-only" in p["serve_argv"]
+    assert "--embedding-table-resident-scales" in p["serve_argv"]
+    assert "--embedding-table-workers" in p["serve_argv"]
+    assert "--memory-limit=-10GiB" in p["serve_argv"]
+    assert "--prefix-cache-drain-on-shutdown=120s" in p["serve_argv"]
+    assert p["host_prechecks"]["vm_nr_hugepages_must_be_zero"] is True
+    assert p["host_prechecks"]["roce_switch_only"] is True
+    assert f"{profiles.STOCK_ALIAS}=steering_scale=0.0" in p["serve_argv"]
+    assert f"{profiles.WARMIND_ALIAS}=steering_scale=1.0" in p["serve_argv"]
+    for forbidden in (
+        "--roce-ring",
+        "--roce-chain",
+        "--allow-untrusted",
+        "--language-model-only",
+        "--coupled-gumbel-speculation",
+        "--certified-lm-head",
+    ):
+        assert forbidden not in p["export_argv"]
+        assert forbidden not in p["serve_argv"]
 
 
 def test_steering_sidecar_validator():
@@ -172,10 +229,12 @@ def test_dual_socket_hugepages_helper():
     assert hp_bad["underprovisioned_nodes"] == [1]
 
 
-def test_cli_outputs_valid_json(capsys):
-    rc = profiles.main(["sm89-tp8"])
+@pytest.mark.parametrize("target", ["sm89-tp8", "sm121-tp4"])
+def test_cli_outputs_valid_json(capsys, target: str):
+    rc = profiles.main([target])
     assert rc == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["target"] == "sm89-tp8"
+    assert out["target"] == target
+    assert out["release_tag"] == "ds41-1214-unified-v3"
     assert out["knobs"]["prefill_chunk"] == 8192
-    assert out["published_forks"]["flashinfer"]["branch"] == "sm89-ds41-1214"
+    assert out["published_forks"]["flashinfer"]["branch"] == "unified-ds41-20261222"

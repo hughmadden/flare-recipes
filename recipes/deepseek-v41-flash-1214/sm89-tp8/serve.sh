@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# Serve DeepSeek-V4.1-Flash-1214 on SM89 TP8 (8x RTX 4090 D 48 GB, Wave 4 RC)
-# with locked dual aliases (stock=0.0, Uncensored=1.0), 128 GiB 2 MiB MAP_HUGETLB RAM
-# prefix cache, 512 GiB persistent NVMe disk KV cache (drain-on-shutdown=on), zero-tax
+# Serve DeepSeek-V4.1-Flash-1214 on SM89 TP8 (8x RTX 4090 D 48 GB, Unified v3)
+# with locked dual aliases (stock=0.0, Uncensored=1.0), Pure Leviathan Copy-Drafting
+# (W=16/32/64), true unclamped T=0.0, 128 GiB 2 MiB MAP_HUGETLB RAM prefix cache,
+# 512 GiB persistent NVMe/Optane disk KV cache (drain-on-shutdown=on), zero-tax
 # active-load copyout deferral (FLARE_COPY_GATE_DEFER_ACTIVE_PCT=25), and dual-socket
 # 2 MiB MAP_HUGETLB Engram backing (FLARE_HOST_HUGETLB=1).
+#
+# For 3-model serving (Normal + Uncensored + Auto), run ../gateway/serve-gateway.sh
+# in front of this Helios server.
 #
 # Usage:
 #   CACHE_DIR=/data/flare-cache ./serve.sh [CORE_PATH] [extra flare run flags...]
@@ -59,9 +63,9 @@ fi
 RUN_HELP="$("$FLARE_BIN" run --help 2>&1 || true)"
 if ! grep -q -- '--model-alias' <<<"$RUN_HELP"; then
     echo "ERROR: $FLARE_BIN lacks --model-alias (stock upstream build detected)." >&2
-    echo "       SM89 TP8 (8x RTX 4090 D) requires our published sm89-ds41-1214 fork branches" >&2
-    echo "       (0x2685 PCI ID, SM89 b12x kernels, TP8 recipe wiring, and locked --model-alias)." >&2
-    echo "       Build the image from sm89-tp8/Dockerfile to pull the published sm89-ds41-1214 pins." >&2
+    echo "       SM89 TP8 (8x RTX 4090 D) requires our published unified-ds41-20261222 fork branches" >&2
+    echo "       (0x2685 PCI ID, SM89 b12x kernels, TP8 recipe wiring, Copy-Drafting, and locked --model-alias)." >&2
+    echo "       Build the image from sm89-tp8/Dockerfile to pull the published ds41-1214-unified-v3 pins." >&2
     exit 1
 fi
 
@@ -103,7 +107,7 @@ if [[ "$PREFIX_CACHE_DISK_LIMIT" != "0" && "$PREFIX_CACHE_DISK_LIMIT" != "off" &
     DISK_ARGS=(--prefix-cache-disk "$PREFIX_CACHE_DISK_DIR" --prefix-cache-drain-on-shutdown="$PREFIX_CACHE_DRAIN")
 fi
 
-echo "=== Serving DeepSeek-V4.1-Flash-1214 (SM89 TP8 Wave 4 RC, Locked Dual Aliases) ==="
+echo "=== Serving DeepSeek-V4.1-Flash-1214 (SM89 TP8 Unified v3, Locked Dual Aliases) ==="
 echo "  CORE_PATH:         $CORE_PATH"
 echo "  LISTEN:            http://${HOST}:${PORT}"
 echo "  PREFIX RAM / DISK: $PREFIX_CACHE_MEMORY (2M HugeTLB) / $PREFIX_CACHE_DISK_LIMIT (drain=$PREFIX_CACHE_DRAIN)"

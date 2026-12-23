@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Self-export DeepSeek-V4.1-Flash-1214 for SM89 TP8 (8x RTX 4090 D 48 GB, Wave 4 RC).
-# Built from our public sm89-ds41-1214 fork branches:
-#   - https://github.com/hughmadden/hyperflare-inference/tree/sm89-ds41-1214
-#   - https://github.com/hughmadden/hyperflare-recipes/tree/sm89-ds41-1214
-#   - https://github.com/hughmadden/flashinfer/tree/sm89-ds41-1214
+# Self-export DeepSeek-V4.1-Flash-1214 for SM89 TP8 (8x RTX 4090 D 48 GB, Unified v3).
+# Built from our public unified-ds41-20261222 fork branches (tag: ds41-1214-unified-v3):
+#   - https://github.com/hughmadden/hyperflare-inference/tree/unified-ds41-20261222
+#   - https://github.com/hughmadden/hyperflare-recipes/tree/unified-ds41-20261222
+#   - https://github.com/hughmadden/flashinfer/tree/unified-ds41-20261222
 # Keeps the 32-layer DeepSeek Vision tower ALWAYS ON (--image-concurrency 4),
-# uses shared MXFP8 target+draft LM head (--draft-head-quantization mxfp8 +
-# FLARE_SM89_SHARED_MXFP8_HEAD=1), chunk=8192 prefill with hoisted-K/Q FP16-MMA DSA,
-# and validates the pure-safetensors WARMIND steering sidecar SHA-256.
+# enables Pure Leviathan Copy-Drafting (--copy-drafting, W=16/32/64) and Packed
+# Prefill (--packed-prefill), uses shared MXFP8 target+draft LM head, chunk=8192
+# prefill with hoisted-K/Q FP16-MMA DSA, autotune_effort=default, and validates
+# the pure-safetensors WARMIND steering sidecar SHA-256.
 #
 # Usage:
 #   CACHE_DIR=/data/flare-cache \
@@ -32,6 +33,7 @@ MAX_CONCURRENCY="${MAX_CONCURRENCY:-32}"
 IMAGE_CONCURRENCY="${IMAGE_CONCURRENCY:-4}"
 SPEC_TOKEN_CAPACITY="${SPEC_TOKEN_CAPACITY:-128}"
 SPEC_GRAPH_BUDGET="${SPEC_GRAPH_BUDGET:-64}"
+COMPILE_WORKERS="${COMPILE_WORKERS:-24}"
 
 if [[ "$PREFILL_CHUNK_SIZE" != "8192" && "$PREFILL_CHUNK_SIZE" != "4096" ]]; then
     echo "ERROR: sm89-tp8 requires PREFILL_CHUNK_SIZE=8192 (or 4096 fallback), got $PREFILL_CHUNK_SIZE" >&2
@@ -93,11 +95,13 @@ if [[ -n "${HF_HUB_OFFLINE:-}" ]]; then
 fi
 
 REVISION_ARGS=()
-if [[ ! -d "$MODEL_SOURCE" ]]; then
+if [[ -d "$MODEL_SOURCE" ]]; then
+    REVISION_ARGS=(--repo-id deepseek-ai/DeepSeek-V4.1-Flash-1214)
+else
     REVISION_ARGS=(--revision "$MODEL_REVISION")
 fi
 
-echo "=== Exporting DeepSeek-V4.1-Flash-1214 (SM89 TP8, Vision ALWAYS ON) ==="
+echo "=== Exporting DeepSeek-V4.1-Flash-1214 (SM89 TP8 Unified v3, Vision ALWAYS ON) ==="
 echo "  MODEL_SOURCE:      $MODEL_SOURCE"
 echo "  SIDECAR_PATH:      $SIDECAR_PATH (sha256 verified)"
 echo "  PREFILL_CHUNK:     $PREFILL_CHUNK_SIZE"
@@ -120,5 +124,8 @@ exec ignition export "$MODEL_SOURCE" \
     --draft-head-quantization mxfp8 \
     --row-shard-prefill \
     --row-shard-attention \
+    --copy-drafting \
+    --packed-prefill \
+    --compile-workers "$COMPILE_WORKERS" \
     --steering-sidecar "$SIDECAR_PATH" \
     "$@"
