@@ -9,7 +9,7 @@
       "url": "https://github.com/hughmadden/hyperflare-inference/tree/unified-ds41-20261222",
       "branch": "unified-ds41-20261222",
       "tag": "ds41-1214-unified-v3.1",
-      "commit": "99267482f902314d6e1f045a20eea647e0c97581"
+      "commit": "0c64b5250b968ddbe3a1c3ba35efa1b0e8676ee0"
     },
     "hyperflare-recipes": {
       "repository": "hughmadden/hyperflare-recipes",

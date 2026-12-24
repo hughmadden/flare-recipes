@@ -135,8 +135,8 @@ export B12X_PCIE_DMA_FP8="${B12X_PCIE_DMA_FP8:-i4_ring}"
 export B12X_PCIE_DMA_FUSED_WAIT="${B12X_PCIE_DMA_FUSED_WAIT:-0}"
 export B12X_PCIE_DMA_HIER4X2_2PHASE_AG_MAX_WIRE_BYTES="${B12X_PCIE_DMA_HIER4X2_2PHASE_AG_MAX_WIRE_BYTES:-1048576}"
 export B12X_PCIE_DMA_HIER4X2_2PHASE_RS_MAX_WIRE_BYTES="${B12X_PCIE_DMA_HIER4X2_2PHASE_RS_MAX_WIRE_BYTES:-0}"
-# Auto-gated on nv_get_compound_order in /proc/kallsyms; pre-allocate 81,920 x 2 MiB pages/socket (320 GiB total)
-# to back both the 188.9 GiB RAM Engram and Selene's 128 GiB prefix slab in 2 MiB MAP_HUGETLB (clean 4K fallback).
+# Auto-gated on nv_get_compound_order in /proc/kallsyms; under confined docker-default AppArmor,
+# verify on the host (`awk '$3 == "nv_get_compound_order"' /proc/kallsyms`) and pass FLARE_HOST_HUGETLB=force.
 export FLARE_HOST_HUGETLB="${FLARE_HOST_HUGETLB:-1}"
 export FLARE_COPY_GATE_DEFER_ACTIVE_PCT="${FLARE_COPY_GATE_DEFER_ACTIVE_PCT:-25}"
 

@@ -49,7 +49,7 @@ PUBLISHED_TAGS: dict[str, str] = {
     "flashinfer": "ds41-1214-unified-v3",
 }
 PUBLISHED_COMMITS: dict[str, str] = {
-    "hyperflare-inference": "99267482f902314d6e1f045a20eea647e0c97581",
+    "hyperflare-inference": "0c64b5250b968ddbe3a1c3ba35efa1b0e8676ee0",
     "hyperflare-recipes": "c1ac089338146c1bc77f4a480f2adefd4b6890da",
     "flashinfer": "41340752797f12a52b7647dfd7314d3dbf20d162",
 }

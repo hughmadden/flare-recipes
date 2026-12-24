@@ -21,7 +21,7 @@ Every Dockerfile `ARG` in [`sm89-tp8/Dockerfile`](sm89-tp8/Dockerfile) and [`sm1
 | Component | Public Repository, Branch & Tag | Pinned Commit SHA | Upstream Rebase Anchor (`2026-12-20`) |
 |---|---|---|---|
 | **Recipes Hub & Deploy Kits** | [`hughmadden/flare-recipes@main`](https://github.com/hughmadden/flare-recipes/tree/main/recipes/deepseek-v41-flash-1214) (`ds41-1214-unified-v3.1`) | — | — |
-| **Compiler & Rust Runtime** | [`hughmadden/hyperflare-inference@unified-ds41-20261222`](https://github.com/hughmadden/hyperflare-inference/tree/unified-ds41-20261222) (`ds41-1214-unified-v3.1`) | [`99267482`](https://github.com/hughmadden/hyperflare-inference/commit/99267482f902314d6e1f045a20eea647e0c97581) | `NVIDIA/hyperflare-inference@6d336de6` (`#1281`) |
+| **Compiler & Rust Runtime** | [`hughmadden/hyperflare-inference@unified-ds41-20261222`](https://github.com/hughmadden/hyperflare-inference/tree/unified-ds41-20261222) (`ds41-1214-unified-v3.1`) | [`0c64b525`](https://github.com/hughmadden/hyperflare-inference/commit/0c64b5250b968ddbe3a1c3ba35efa1b0e8676ee0) | `NVIDIA/hyperflare-inference@6d336de6` (`#1281`) |
 | **Model Recipes & Wiring** | [`hughmadden/hyperflare-recipes@unified-ds41-20261222`](https://github.com/hughmadden/hyperflare-recipes/tree/unified-ds41-20261222) (`ds41-1214-unified-v3`) | [`c1ac0893`](https://github.com/hughmadden/hyperflare-recipes/commit/c1ac089338146c1bc77f4a480f2adefd4b6890da) | `local-inference-lab/hyperflare-recipes@d89a0efe` (`#493`) |
 | **Ada & GB10 `b12x` Kernels** | [`hughmadden/flashinfer@unified-ds41-20261222`](https://github.com/hughmadden/flashinfer/tree/unified-ds41-20261222) (`ds41-1214-unified-v3`) | [`41340752`](https://github.com/hughmadden/flashinfer/commit/41340752797f12a52b7647dfd7314d3dbf20d162) | `local-inference-lab/flashinfer@84fa0d61` (`#610`) |
 
@@ -188,6 +188,7 @@ echo "eef3a7cb1d606a58d311ce4ec611592b12ca3ad417dbf4ea783d009582c21b3f  /data/si
      -e TRUST_DIR=/etc/flare/trust \
      -e ADMIN_API_KEY_FILE=/etc/flare/secrets/admin.key \
      -e OWNER_HEADER=X-Flare-Owner \
+     -e "FLARE_HOST_HUGETLB=$(awk '$3 == "nv_get_compound_order" { found=1; exit } END { print found ? "force" : "0" }' /proc/kallsyms)" \
      flare-ds41-1214-sm89:v3.1 \
      /recipes/sm89-tp8/serve.sh
    ```
