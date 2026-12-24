@@ -56,15 +56,20 @@ def _build_synthetic_sidecar(
 
 def test_sources_lock_pins_match_published_unified_contract():
     lock = profiles.load_sources_lock()
-    assert lock["release_tag"] == "ds41-1214-unified-v3"
+    assert lock["release_tag"] == "ds41-1214-unified-v3.1"
     up = lock["upstream_baseline"]
     assert up["hyperflare-inference"]["commit"] == "6d336de60246c0ec262083c249ea340d1891505b"
     assert up["hyperflare-recipes"]["commit"] == "d89a0efe0251458229d691783758ecde8fe0d7f6"
     assert up["flashinfer"]["commit"] == "84fa0d615efcf8432e3884a4983c3f2909bc15b6"
     forks = lock["published_forks"]
+    expected_tags = {
+        "hyperflare-inference": "ds41-1214-unified-v3.1",
+        "hyperflare-recipes": "ds41-1214-unified-v3",
+        "flashinfer": "ds41-1214-unified-v3",
+    }
     for repo, sha in profiles.PUBLISHED_COMMITS.items():
         assert forks[repo]["branch"] == "unified-ds41-20261222"
-        assert forks[repo]["tag"] == "ds41-1214-unified-v3"
+        assert forks[repo]["tag"] == expected_tags[repo]
         assert forks[repo]["commit"] == sha
         assert forks[repo]["url"] == f"https://github.com/hughmadden/{repo}/tree/unified-ds41-20261222"
     ckpt = lock["model"]["checkpoint"]
@@ -92,7 +97,7 @@ def test_dockerfile_pins_match_sources_lock(target_dir: str):
 
 def test_sm89_tp8_profile_invariants():
     p = profiles.render_profile("sm89-tp8")
-    assert p["release_tag"] == "ds41-1214-unified-v3"
+    assert p["release_tag"] == "ds41-1214-unified-v3.1"
     assert p["layer"] == "L2"
     assert p["deployment"] == "ad102-tp8"
     assert p["tensor_parallel"] == 8
@@ -160,7 +165,7 @@ def test_sm89_tp8_profile_invariants():
 
 def test_sm121_tp4_profile_invariants():
     p = profiles.render_profile("sm121-tp4", global_kv_tap_path="./inputs/localspark-stage1")
-    assert p["release_tag"] == "ds41-1214-unified-v3"
+    assert p["release_tag"] == "ds41-1214-unified-v3.1"
     assert p["layer"] == "L3"
     assert p["deployment"] == "gb10-tp4"
     assert p["tensor_parallel"] == 4
@@ -235,6 +240,6 @@ def test_cli_outputs_valid_json(capsys, target: str):
     assert rc == 0
     out = json.loads(capsys.readouterr().out)
     assert out["target"] == target
-    assert out["release_tag"] == "ds41-1214-unified-v3"
+    assert out["release_tag"] == "ds41-1214-unified-v3.1"
     assert out["knobs"]["prefill_chunk"] == 8192
     assert out["published_forks"]["flashinfer"]["branch"] == "unified-ds41-20261222"

@@ -27,9 +27,27 @@ PREFIX_CACHE_MEMORY="${PREFIX_CACHE_MEMORY:-128GiB}"
 PREFIX_CACHE_DISK_LIMIT="${PREFIX_CACHE_DISK_LIMIT:-512GiB}"
 PREFIX_CACHE_DISK_DIR="${PREFIX_CACHE_DISK_DIR:-$CACHE_DIR/sm89-tp8/kv-cache}"
 PREFIX_CACHE_DRAIN="${PREFIX_CACHE_DRAIN:-on}"
-# export.sh writes development-publisher.json beside config.resolved.toml (configuration.path.parent).
-PUBLISHER_KEYS="${PUBLISHER_KEYS:-$CACHE_DIR/sm89-tp8/development-publisher.json}"
-TRUST_STORE="${TRUST_STORE:-$CACHE_DIR/sm89-tp8/approved/trust.toml}"
+# Item 22: keep trust material outside writable $CACHE_DIR (e.g. a read-only /etc/flare/trust mount).
+# Falls back to $CACHE_DIR/sm89-tp8 only if TRUST_DIR does not contain the trust profile yet.
+TRUST_DIR="${TRUST_DIR:-/etc/flare/trust}"
+if [[ -f "$TRUST_DIR/development-publisher.json" ]]; then
+    DEFAULT_PUBLISHER_KEYS="$TRUST_DIR/development-publisher.json"
+    DEFAULT_TRUST_STORE="$TRUST_DIR/trust.toml"
+else
+    DEFAULT_PUBLISHER_KEYS="$CACHE_DIR/sm89-tp8/development-publisher.json"
+    DEFAULT_TRUST_STORE="$CACHE_DIR/sm89-tp8/approved/trust.toml"
+fi
+PUBLISHER_KEYS="${PUBLISHER_KEYS:-$DEFAULT_PUBLISHER_KEYS}"
+TRUST_STORE="${TRUST_STORE:-$DEFAULT_TRUST_STORE}"
+
+# Security controls (Item 1, Item 2, N1):
+#   API_KEY_FILE:       Optional serving bearer key (--api-key-file)
+#   ADMIN_API_KEY_FILE: Separate admin bearer key for /v1/sleep, /v1/wake_up, /v1/cache/reset
+#                       (fail-closed 403 when unset; regular serving keys are never accepted)
+#   OWNER_HEADER:       Trusted proxy header for per-user stored-response ownership & prefix-cache salting
+API_KEY_FILE="${API_KEY_FILE:-}"
+ADMIN_API_KEY_FILE="${ADMIN_API_KEY_FILE:-}"
+OWNER_HEADER="${OWNER_HEADER:-X-Flare-Owner}"
 
 CORE_PATH="${CORE_PATH:-}"
 if [[ $# -gt 0 && "${1:-}" != -* ]]; then
@@ -69,7 +87,28 @@ if ! grep -q -- '--model-alias' <<<"$RUN_HELP"; then
     exit 1
 fi
 
-mkdir -p "$(dirname "$TRUST_STORE")"
+[[ -d "$(dirname "$TRUST_STORE")" ]] || mkdir -p "$(dirname "$TRUST_STORE")"
+
+# Item 22: warn if trust files live inside writable CACHE_DIR or if a signing key is present on the serving host.
+case "$TRUST_STORE" in
+    "$CACHE_DIR"/*)
+        echo "WARNING (Item 22): TRUST_STORE ($TRUST_STORE) is inside writable CACHE_DIR; move trust files to a read-only TRUST_DIR (e.g. /etc/flare/trust) for production." >&2
+        ;;
+esac
+if [[ -f "$(dirname "$PUBLISHER_KEYS")/development-signing-key.pem" || -f "$CACHE_DIR/sm89-tp8/development-signing-key.pem" ]]; then
+    echo "WARNING (Item 22): development-signing-key.pem found on serving host; move signing keys off serving hosts after export." >&2
+fi
+
+SECURITY_ARGS=()
+if [[ -n "$API_KEY_FILE" ]]; then
+    SECURITY_ARGS+=(--api-key-file "$API_KEY_FILE")
+fi
+if [[ -n "$ADMIN_API_KEY_FILE" ]]; then
+    SECURITY_ARGS+=(--admin-api-key-file "$ADMIN_API_KEY_FILE")
+fi
+if [[ -n "$OWNER_HEADER" && "$OWNER_HEADER" != "off" ]]; then
+    SECURITY_ARGS+=(--owner-header "$OWNER_HEADER")
+fi
 
 RESOLVED_CONFIG="${CONFIG_PATH:-$CACHE_DIR/sm89-tp8/config.resolved.toml}"
 python3 - "$CONFIG_TEMPLATE" "$RESOLVED_CONFIG" "$CACHE_DIR" <<'PY'
@@ -107,15 +146,17 @@ if [[ "$PREFIX_CACHE_DISK_LIMIT" != "0" && "$PREFIX_CACHE_DISK_LIMIT" != "off" &
     DISK_ARGS=(--prefix-cache-disk "$PREFIX_CACHE_DISK_DIR" --prefix-cache-drain-on-shutdown="$PREFIX_CACHE_DRAIN")
 fi
 
-echo "=== Serving DeepSeek-V4.1-Flash-1214 (SM89 TP8 Unified v3, Locked Dual Aliases) ==="
+echo "=== Serving DeepSeek-V4.1-Flash-1214 (SM89 TP8 Unified v3.1, Locked Dual Aliases) ==="
 echo "  CORE_PATH:         $CORE_PATH"
 echo "  LISTEN:            http://${HOST}:${PORT}"
 echo "  PREFIX RAM / DISK: $PREFIX_CACHE_MEMORY (2M HugeTLB) / $PREFIX_CACHE_DISK_LIMIT (drain=$PREFIX_CACHE_DRAIN)"
+echo "  SECURITY:          owner_header=${OWNER_HEADER:-off} admin_key=${ADMIN_API_KEY_FILE:+configured}${ADMIN_API_KEY_FILE:-disabled(403)} grpc=off"
 
 # doctor.rs passes RmSetPCIERelaxedOrdering={1,2}, but stock-driver or gpu-unlock-ada consumer
 # Ada hosts omit consumer ForceP2P RegistryDwords, so --bypass-performance-check is required.
 exec "$FLARE_BIN" run "$CORE_PATH" \
     "${TRUST_ARGS[@]}" \
+    "${SECURITY_ARGS[@]}" \
     --deployment ad102-tp8 \
     --tensor-parallel 8 \
     --gpus "$GPUS" \

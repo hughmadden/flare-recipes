@@ -1,6 +1,6 @@
-# DeepSeek-V4.1-Flash-1214 — Unified `SM89 TP8` & `SM121 TP4` Rebaseline (`ds41-1214-unified-v3`)
+# DeepSeek-V4.1-Flash-1214 — Unified `SM89 TP8` & `SM121 TP4` Rebaseline (`ds41-1214-unified-v3.1`)
 
-Hardware-first unified Flare port for **`deepseek-ai/DeepSeek-V4.1-Flash-1214`** (`1589ebaad349c28fa53ee02584ff0b48c1728522`) targeting **both** **Ada Lovelace (`8× RTX 4090 D 48 GB`, `SM89 TP8`)** and **NVIDIA DGX Spark (`4× GB10 128 GB UMA`, `SM121 TP4`, switched `200 GbE` RoCEv2)** from a single cleanly rebased codebase (`2026-12-20` upstream `main`, branch **`unified-ds41-20261222`**, release tag **`ds41-1214-unified-v3`**).
+Hardware-first unified Flare port for **`deepseek-ai/DeepSeek-V4.1-Flash-1214`** (`1589ebaad349c28fa53ee02584ff0b48c1728522`) targeting **both** **Ada Lovelace (`8× RTX 4090 D 48 GB`, `SM89 TP8`)** and **NVIDIA DGX Spark (`4× GB10 128 GB UMA`, `SM121 TP4`, switched `200 GbE` RoCEv2)** from a single cleanly rebased codebase (`2026-12-20` upstream `main`, branch **`unified-ds41-20261222`**, release tag **`ds41-1214-unified-v3.1`** — security-hardened drop-in binary & gateway release requiring **zero** core re-export from `v3`).
 
 Every profile keeps the **32-layer DeepSeek Vision encoder (`deepseek_v41_vision`, `0.904 GiB`) ALWAYS ON** (`--image-concurrency 4`), uses pure-safetensors **`jcartu/WARMIND-1214-Steering-Sidecar`** (`5f0776ccd270`, SHA-256 `eef3a7cb...`), and supports **three served models** from one resident GPU core:
 
@@ -14,16 +14,22 @@ Client-supplied `core_parameters` or `steering_scale` overrides on locked aliase
 
 ---
 
-## 1. Published Component Repositories & Exact Release Pins (`ds41-1214-unified-v3`)
+## 1. Published Component Repositories & Exact Release Pins (`ds41-1214-unified-v3.1`)
 
-Every Dockerfile `ARG` in [`sm89-tp8/Dockerfile`](sm89-tp8/Dockerfile) and [`sm121-tp4/Dockerfile`](sm121-tp4/Dockerfile) defaults directly to these live public commits (zero `--build-arg` overrides required). All three repositories share the identical branch **`unified-ds41-20261222`** and annotated release tag **`ds41-1214-unified-v3`**, and passed two independent strictly read-only audits (`Wave U1` pre-silicon & `Wave U2` post-silicon, `0 P0`).
+Every Dockerfile `ARG` in [`sm89-tp8/Dockerfile`](sm89-tp8/Dockerfile) and [`sm121-tp4/Dockerfile`](sm121-tp4/Dockerfile) defaults directly to these live public commits (zero `--build-arg` overrides required). All three repositories share branch **`unified-ds41-20261222`**; `ds41-1214-unified-v3.1` hardens the Rust runtime, Python gateway, Dockerfiles, and `seccomp-io-uring.json` against the external Clyffe security audit (zero `.flare` core re-export needed from `v3`).
 
 | Component | Public Repository, Branch & Tag | Pinned Commit SHA | Upstream Rebase Anchor (`2026-12-20`) |
 |---|---|---|---|
-| **Recipes Hub & Deploy Kits** | [`hughmadden/flare-recipes@main`](https://github.com/hughmadden/flare-recipes/tree/main/recipes/deepseek-v41-flash-1214) (`ds41-1214-unified-v3`) | — | — |
-| **Compiler & Rust Runtime** | [`hughmadden/hyperflare-inference@unified-ds41-20261222`](https://github.com/hughmadden/hyperflare-inference/tree/unified-ds41-20261222) (`ds41-1214-unified-v3`) | [`105fb60a`](https://github.com/hughmadden/hyperflare-inference/commit/105fb60a1e5e1b093225a0be8a47796b4e8bb04f) | `NVIDIA/hyperflare-inference@6d336de6` (`#1281`) |
+| **Recipes Hub & Deploy Kits** | [`hughmadden/flare-recipes@main`](https://github.com/hughmadden/flare-recipes/tree/main/recipes/deepseek-v41-flash-1214) (`ds41-1214-unified-v3.1`) | — | — |
+| **Compiler & Rust Runtime** | [`hughmadden/hyperflare-inference@unified-ds41-20261222`](https://github.com/hughmadden/hyperflare-inference/tree/unified-ds41-20261222) (`ds41-1214-unified-v3.1`) | [`99267482`](https://github.com/hughmadden/hyperflare-inference/commit/99267482f902314d6e1f045a20eea647e0c97581) | `NVIDIA/hyperflare-inference@6d336de6` (`#1281`) |
 | **Model Recipes & Wiring** | [`hughmadden/hyperflare-recipes@unified-ds41-20261222`](https://github.com/hughmadden/hyperflare-recipes/tree/unified-ds41-20261222) (`ds41-1214-unified-v3`) | [`c1ac0893`](https://github.com/hughmadden/hyperflare-recipes/commit/c1ac089338146c1bc77f4a480f2adefd4b6890da) | `local-inference-lab/hyperflare-recipes@d89a0efe` (`#493`) |
 | **Ada & GB10 `b12x` Kernels** | [`hughmadden/flashinfer@unified-ds41-20261222`](https://github.com/hughmadden/flashinfer/tree/unified-ds41-20261222) (`ds41-1214-unified-v3`) | [`41340752`](https://github.com/hughmadden/flashinfer/commit/41340752797f12a52b7647dfd7314d3dbf20d162) | `local-inference-lab/flashinfer@84fa0d61` (`#610`) |
+
+### `v3.1` Security Hardening Highlights (Zero Inference Hot-Path Overhead)
+
+- **Tenant Isolation & Admin Auth (`N1`, `N7`, Items 1–2):** 128-bit OS CSPRNG IDs and per-owner checks on `/v1/responses`, `/v1/videos`, `/v1/audio/voices`, `/v1/audio/speech`, and gRPC continuations; dedicated `--admin-api-key-file` (fail-closed `403` when unset; regular serving keys never accepted on `/v1/sleep`, `/v1/wake_up`, `/v1/cache/reset`); per-owner prefix-cache & image `InputStore` salting via `--owner-header` + gateway `--upstream-owner-header` (anonymous requests receive unique ephemeral `anon-` identities).
+- **Ingress, Parser & Multimodal DoS Hardening (`N2..N6`, `N8..N10`, Items 4–19, 26–30):** gRPC continuations disabled by default (opt-in `--enable-grpc-continuations`); pre-admission bounded body reads (`30 s`) and HTTP/1.1 header/idle timeouts + HTTP/2 `max_concurrent_streams` + control/telemetry semaphores; linear-time pre-parse JSON depth (`<= 64`) & `$serde_json::private::RawValue` rejection in both Helios and gateway; brotli removed (`415`) and `DeadlineSliceReader` (`3 s`) on gzip/deflate/zstd; `llguidance` `jsonschema_validation` removed (`jsonschema 0.29.1` eliminated) plus schema-position `$ref` hop cap (`<= 32`) & regex pattern cap (`<= 4,096 B`); pre-decode `<= 64` image budget enforcement, PNG `iCCP` ignore & post-`read_info()` `PLTE` guard, vendored `image-webp 0.2.5` Huffman group cap, and Unicode homogeneous-run pre-tokenizer splitting.
+- **Container & Supply-Chain Hardening (Items 20–22):** Digest-pinned base images & `uv 0.13.4`, hash-verified `rustup-init 1.29.4`, non-root `USER flare` (`UID 10001`), read-only `TRUST_DIR` outside `$CACHE_DIR` with `O_NOFOLLOW` + `fstat` trust-store validation, locked `Cargo.lock` crate upgrades (`serde_json 1.0.157`, `prost 0.14.6`, `zstd 0.14.6` / `libzstd 1.6.0`, `simdutf8 1890235e`, `hyper 1.13.1`, `http 1.6.0`, `h2 0.4.21`, `tokio 1.55.0`, `turbojpeg 1.6.0`, `rustls-webpki 0.103.17`, `webpki-roots 1.0.12`, `aiohttp==3.14.5`), and patched [`seccomp-io-uring.json`](seccomp-io-uring.json) allowing `io_uring_*` and NUMA `MAP_HUGETLB` syscalls without `seccomp=unconfined`.
 
 ### Key Unified `v3` Innovations Over Upstream `main`
 
@@ -149,33 +155,40 @@ echo "eef3a7cb1d606a58d311ce4ec611592b12ca3ad417dbf4ea783d009582c21b3f  /data/si
 1. **Apply dual-socket Ada host OS tuning** from [`docs/host-os-tuning.md`](../../docs/host-os-tuning.md) (disable PCIe ACS, enable Above-4G/ReBAR, disable ECC, `RmSetPCIERelaxedOrdering=2`, and allocate `81,920 × 2 MiB` hugepages per NUMA socket on `1 TiB` hosts).
 2. **Build the container** from `recipes/deepseek-v41-flash-1214/`:
    ```bash
-   docker build -t flare-ds41-1214-sm89:v3 ./sm89-tp8
+   docker build -t flare-ds41-1214-sm89:v3.1 ./sm89-tp8
    ```
 3. **Self-export the autotuned signed core (`chunk=8192`, `autotune_effort=default`, Vision ALWAYS ON, Copy-Drafting + Packed Prefill):**
    ```bash
    docker run --rm -it \
      --gpus all --ipc=host --shm-size=64g \
-     --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+     --security-opt "seccomp=$(pwd)/seccomp-io-uring.json" \
      --ulimit memlock=-1 --ulimit nofile=65536:65536 --cap-add=IPC_LOCK \
      -v "$(pwd):/recipes:ro" -v /data:/data \
      -e CACHE_DIR=/data/flare-cache \
      -e MODEL_SOURCE=/data/models/DeepSeek-V4.1-Flash-1214 \
      -e SIDECAR_PATH=/data/sidecars/warmind-1214-steering.safetensors \
-     flare-ds41-1214-sm89:v3 \
+     flare-ds41-1214-sm89:v3.1 \
      /recipes/sm89-tp8/export.sh
    ```
-   Ignition signs the core with a locally generated Ed25519 key (`development-signing-key.pem`, keep private) and writes `/data/flare-cache/sm89-tp8/development-publisher.json`.
-4. **One-time local trust enrollment & serve (`--network=host`, RAM + NVMe KV enabled):**
+   Ignition signs the core with a locally generated Ed25519 key (`development-signing-key.pem` — move this private key off serving hosts after export) and writes `development-publisher.json`.
+4. **One-time local trust enrollment & hardened serve (non-root `flare`, `seccomp-io-uring.json`, read-only trust & secret mounts, RAM + NVMe KV enabled):**
    ```bash
-   # Run once with -it to confirm `local-development` and persist approved/trust.toml;
-   # switch -it to -d for unattended background serving afterward.
+   # Place development-publisher.json and approved trust.toml under /etc/flare/trust (read-only mount),
+   # and store dedicated 0600/0640 key files under /etc/flare/secrets (owned by/readable by UID 10001).
    docker run --rm -it \
-     --gpus all --ipc=host --network=host \
-     --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+     --gpus all --ipc=host -p 127.0.0.1:18418:18418 \
+     --security-opt "seccomp=$(pwd)/seccomp-io-uring.json" \
      --ulimit memlock=-1 --ulimit nofile=65536:65536 --cap-add=IPC_LOCK \
-     -v "$(pwd):/recipes:ro" -v /data:/data -v /dev/hugepages:/dev/hugepages \
-     -e CACHE_DIR=/data/flare-cache \
-     flare-ds41-1214-sm89:v3 \
+     -v "$(pwd):/recipes:ro" -v /etc/flare/trust:/etc/flare/trust:ro \
+     -v /etc/flare/secrets:/etc/flare/secrets:ro \
+     -v /data/flare-cache/sm89-tp8/cores:/data/flare-cache/sm89-tp8/cores:ro \
+     -v /data/flare-cache/sm89-tp8/kv-cache:/data/flare-cache/sm89-tp8/kv-cache \
+     -v /dev/hugepages:/dev/hugepages \
+     -e HOST=0.0.0.0 -e CACHE_DIR=/data/flare-cache \
+     -e TRUST_DIR=/etc/flare/trust \
+     -e ADMIN_API_KEY_FILE=/etc/flare/secrets/admin.key \
+     -e OWNER_HEADER=X-Flare-Owner \
+     flare-ds41-1214-sm89:v3.1 \
      /recipes/sm89-tp8/serve.sh
    ```
    For `16× RTX 4090 D`, deploy **`2× Independent TP8`** instances behind a prefix-sticky router rather than cross-node `TP16` or `PP2×TP8`.
@@ -188,55 +201,60 @@ echo "eef3a7cb1d606a58d311ce4ec611592b12ca3ad417dbf4ea783d009582c21b3f  /data/si
    - Configure `[roce].devices` in `sm121-tp4/config.toml.example` to match your host RDMA device names.
 2. **Build the ARM64 container on each node** (or build once and distribute via registry):
    ```bash
-   docker build -t flare-ds41-1214-sm121:v3 ./sm121-tp4
+   docker build -t flare-ds41-1214-sm121:v3.1 ./sm121-tp4
    ```
 3. **Self-export across all 4 nodes simultaneously (`rank0` exports; `rank1..3` join):**
    ```bash
    # On node 0 (set GLOBAL_KV_TAP_CKPT if using Stage-1 LocalSpark):
    docker run --rm -it --init --gpus all --device=/dev/infiniband --cap-add=IPC_LOCK \
      --ipc=host --network=host --ulimit memlock=-1 --ulimit stack=67108864 \
-     --security-opt seccomp=unconfined \
+     --security-opt "seccomp=$(pwd)/seccomp-io-uring.json" \
      -v "$(pwd):/recipes:ro" -v /data:/data \
      -e CACHE_DIR=/data/flare-cache \
      -e RENDEZVOUS="<RANK0_ROCE_IP>:29630" \
      -e MODEL_SOURCE=/data/models/DeepSeek-V4.1-Flash-1214 \
      -e SIDECAR_PATH=/data/sidecars/warmind-1214-steering.safetensors \
      -e GLOBAL_KV_TAP_CKPT=/data/sidecars/localspark-stage1 \
-     flare-ds41-1214-sm121:v3 \
+     flare-ds41-1214-sm121:v3.1 \
      /recipes/sm121-tp4/export.sh rank0
 
    # Simultaneously on nodes 1, 2, 3 (change rank1 -> rank2 / rank3):
    docker run --rm -it --init --gpus all --device=/dev/infiniband --cap-add=IPC_LOCK \
      --ipc=host --network=host --ulimit memlock=-1 --ulimit stack=67108864 \
-     --security-opt seccomp=unconfined \
+     --security-opt "seccomp=$(pwd)/seccomp-io-uring.json" \
      -v "$(pwd):/recipes:ro" -v /data:/data \
      -e CACHE_DIR=/data/flare-cache \
      -e RENDEZVOUS="<RANK0_ROCE_IP>:29630" \
-     flare-ds41-1214-sm121:v3 \
+     flare-ds41-1214-sm121:v3.1 \
      /recipes/sm121-tp4/export.sh rank1
    ```
-   Copy `/data/flare-cache/sm121-tp4/development-publisher.json` and (after first-run trust enrollment) `/data/flare-cache/sm121-tp4/approved/trust.toml` to all 4 nodes.
+   Copy `development-publisher.json` and (after first-run trust enrollment) `trust.toml` to a read-only `/etc/flare/trust` directory on all 4 nodes and remove `development-signing-key.pem` from serving hosts.
 4. **Serve across all 4 nodes (`512 B O_DIRECT` Disk Engram + `8 GiB mlock` RowCache + `22.97M` UMA KV + `192 GiB`/node NVMe L3):**
    ```bash
    # On node 0 (rank0), and simultaneously rank1 / rank2 / rank3 on nodes 1..3:
    docker run --rm -it --init --gpus all --device=/dev/infiniband --cap-add=IPC_LOCK \
      --ipc=host --network=host --ulimit memlock=-1 --ulimit stack=67108864 \
-     --security-opt seccomp=unconfined \
-     -v "$(pwd):/recipes:ro" -v /data:/data \
+     --security-opt "seccomp=$(pwd)/seccomp-io-uring.json" \
+     -v "$(pwd):/recipes:ro" -v /etc/flare/trust:/etc/flare/trust:ro \
+     -v /etc/flare/secrets:/etc/flare/secrets:ro -v /data:/data \
      -e CACHE_DIR=/data/flare-cache \
+     -e TRUST_DIR=/etc/flare/trust \
+     -e ADMIN_API_KEY_FILE=/etc/flare/secrets/admin.key \
+     -e OWNER_HEADER=X-Flare-Owner \
      -e RENDEZVOUS="<RANK0_ROCE_IP>:29800" \
-     flare-ds41-1214-sm121:v3 \
+     flare-ds41-1214-sm121:v3.1 \
      /recipes/sm121-tp4/serve.sh rank0
    ```
 
 ### 5.4 Optional 3-Model Gateway (`Normal` + `Uncensored` + `Auto`, [`gateway/`](gateway/README.md))
 
-Run [`gateway/serve-gateway.sh`](gateway/serve-gateway.sh) in front of either Helios server to expose all three models (`DeepSeek-V4.1-Flash-1214`, `DeepSeek-V4.1-Flash-1214-Uncensored`, and `DeepSeek-V4.1-Flash-1214-Auto`) while preserving Helios's strict fail-closed alias lock:
+Run [`gateway/serve-gateway.sh`](gateway/serve-gateway.sh) in front of either Helios server to expose all three models (`DeepSeek-V4.1-Flash-1214`, `DeepSeek-V4.1-Flash-1214-Uncensored`, and `DeepSeek-V4.1-Flash-1214-Auto`) while preserving Helios's strict fail-closed alias lock and per-caller isolation:
 
 ```bash
-pip install aiohttp
+pip install -r ./gateway/requirements.txt  # pins aiohttp==3.14.5
 # SM89 TP8 (upstream 18418, judge timeout 3.5s) or SM121 TP4 (upstream 8000, judge timeout 5.0s)
-UPSTREAM_URL=http://127.0.0.1:18418 PORT=4000 JUDGE_TIMEOUT=3.5 ./gateway/serve-gateway.sh
+UPSTREAM_URL=http://127.0.0.1:18418 PORT=4000 JUDGE_TIMEOUT=3.5 \
+  UPSTREAM_OWNER_HEADER=X-Flare-Owner ./gateway/serve-gateway.sh
 ```
 
 ---
@@ -255,3 +273,4 @@ All scripts, Dockerfiles, and docs in this repository are Apache-2.0. Every upst
 | **`jcartu` (`WARMIND`)** | [`jcartu/WARMIND`](https://github.com/jcartu/WARMIND) & [`jcartu/WARMIND-1214-Steering-Sidecar`](https://huggingface.co/jcartu/WARMIND-1214-Steering-Sidecar) | Pure-safetensors `flare-runtime-steering-v1` subspace sidecar and `serve/warmind_gateway.py` powering our fail-closed 3-model `WARMIND-Auto` gateway. |
 | **`aikitoria`** | [`aikitoria/open-gpu-kernel-modules`](https://github.com/aikitoria/open-gpu-kernel-modules) | `2 MiB MAP_HUGETLB` compound-page `cudaHostRegister` (`nv_get_compound_order`) fast path backing RAM Engram & Selene prefix slabs. |
 | **Speculative Decoding Foundations** | Leviathan et al. (2023); Sun et al. (2024) *Block Verification* | Mathematical foundation for decoupling exact `POINT_MASS_PROPOSAL=True` Leviathan copy-only verification (`W=16/32/64`) with 5-word FP32 target-supported recovery onto clean-room `#589` sampling. |
+| **Brad Lorge ([Clyffe](https://clyffe.io/))** | External security audit (`2026-12-22` / `2026-12-24`) | Comprehensive threat-model and dependency audit of `ds41-1214-unified-v3` driving the `ds41-1214-unified-v3.1` hardening pass (stored-response ownership, admin auth separation, ingress/parser/multimodal DoS mitigations, container/seccomp hygiene, and crate upgrades). |

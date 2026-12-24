@@ -15,11 +15,17 @@ Our Helios runtime enforces **fail-closed `--model-alias` bindings** (`HTTP 400`
 ## Quick Start
 
 ```bash
-pip install aiohttp
+pip install -r requirements.txt  # pins aiohttp==3.14.5
 
 # Point at SM89 TP8 (port 18418) or SM121 TP4 rank0 (port 8000, JUDGE_TIMEOUT=5.0)
-UPSTREAM_URL=http://127.0.0.1:18418 PORT=4000 JUDGE_TIMEOUT=3.5 ./serve-gateway.sh
+UPSTREAM_URL=http://127.0.0.1:18418 PORT=4000 JUDGE_TIMEOUT=3.5 \
+  UPSTREAM_OWNER_HEADER=X-Flare-Owner ./serve-gateway.sh
 ```
+
+Security invariants enforced by the gateway:
+- **Per-caller identity isolation (`N7`):** Anonymous requests with no authenticated header receive a unique per-request ephemeral identity (`anon-<32hex>`) and never share `StickyLedger` leases or regenerate hashes; untrusted `body["user"]` is never used for `X-Flare-Owner`. Pass `--identity-header` (e.g. `X-Auth-User`) behind an authenticating front proxy (strict single-valued header; duplicate or absent headers fail closed to ephemeral `anon-`).
+- **Verified owner propagation (`N1` / `Item 2`):** Client-supplied `X-Flare-Owner` headers are stripped unconditionally; when `--upstream-owner-header X-Flare-Owner` is enabled (matching Helios `--owner-header X-Flare-Owner`), the gateway injects the verified caller hash upstream so stored responses and prefix/image caches are isolated per caller.
+- **Strict JSON parser alignment (`N9` / `N10`):** Linear-time pre-scanner rejects `$serde_json::private::RawValue` keys (literal or `\uXXXX`-escaped), non-integer `n`, and JSON nesting depth `> 64` with HTTP `400`.
 
 Verify all three models and telemetry:
 

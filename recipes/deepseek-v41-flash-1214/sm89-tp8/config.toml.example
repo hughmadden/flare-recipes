@@ -17,6 +17,14 @@ export_staging = "${FLARE_CACHE_DIR}/sm89-tp8/staging"
 [server]
 host = "127.0.0.1"
 port = 18418
+# Security defaults (Items 1, 2, N1, N6):
+# - Admin routes (/v1/sleep, /v1/wake_up, /v1/cache/reset) fail closed (403) until admin_api_key_file is set.
+# - gRPC ContinuationService is unmounted unless enable_grpc_continuations = true.
+# - Set owner_header when sitting behind an authenticating proxy or WARMIND gateway.
+# api_key_file = "/etc/flare/secrets/api.key"
+# admin_api_key_file = "/etc/flare/secrets/admin.key"
+owner_header = "X-Flare-Owner"
+enable_grpc_continuations = false
 
 [preparation]
 compile_workers = 24

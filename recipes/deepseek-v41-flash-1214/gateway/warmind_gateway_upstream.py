@@ -28,13 +28,14 @@ import argparse
 import asyncio
 import codecs
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import hashlib
 import json
 import logging
 import os
 from pathlib import Path
 import re
+import secrets
 import time
 from typing import Any
 import uuid
@@ -42,6 +43,102 @@ import uuid
 from aiohttp import ClientSession, ClientTimeout, TCPConnector, web
 
 LOG = logging.getLogger("warmind-auto")
+
+SERDE_RAW_VALUE_MARKER = "$serde_json::private::RawValue"
+MAX_JSON_NESTING_DEPTH = 64
+_JSON_DEPTH_TOKEN_RE = re.compile(r'"(?:[^"\\]++|\\.)*+(?:"|\\?\Z)|[\{\[\}\]]', re.DOTALL)
+
+
+def _reject_private_raw_value_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for k, v in pairs:
+        if k == SERDE_RAW_VALUE_MARKER:
+            raise ValueError(f"forbidden JSON key {SERDE_RAW_VALUE_MARKER!r}")
+        out[k] = v
+    return out
+
+
+def parse_safe_json_object(raw_bytes: bytes, max_depth: int = MAX_JSON_NESTING_DEPTH) -> dict[str, Any]:
+    """Decode a JSON object while rejecting depth > max_depth and `$serde_json::private::RawValue` keys (N9/N10)."""
+    text = raw_bytes.decode("utf-8")
+    depth = 0
+    for match in _JSON_DEPTH_TOKEN_RE.finditer(text):
+        tok = match.group(0)
+        if tok in ("{", "["):
+            depth += 1
+            if depth > max_depth:
+                raise ValueError(f"JSON nesting depth exceeds maximum of {max_depth}")
+        elif tok in ("}", "]"):
+            if depth > 0:
+                depth -= 1
+    doc = json.loads(text, object_pairs_hook=_reject_private_raw_value_hook)
+    if not isinstance(doc, dict):
+        raise ValueError("JSON body must be an object")
+    return doc
+
+
+def _single_header_value(headers: Any, name: str) -> tuple[str | None, bool]:
+    """Return `(trimmed_value, is_duplicate)` for a header name without silent multi-header aliasing."""
+    if hasattr(headers, "getall"):
+        vals = list(headers.getall(name, []))
+    else:
+        val = headers.get(name)
+        vals = [val] if val is not None else []
+    if len(vals) > 1:
+        return None, True
+    if len(vals) == 1:
+        trimmed = str(vals[0]).strip()
+        return (trimmed or None), False
+    return None, False
+
+
+def resolve_caller_identity(
+    headers: Any,
+    body: dict[str, Any],
+    identity_header: str | None = None,
+) -> tuple[str, bool]:
+    """Derive a per-caller owner identity hash.
+
+    - When `identity_header` is configured (trusted reverse-proxy header), require
+      exactly one non-empty header value; missing or duplicate headers fail closed
+      to a fresh ephemeral `anon-...` ID (never falling through to client headers
+      or untrusted `body["user"]`).
+    - When `identity_header` is unset, derive identity solely from single-valued
+      auth/session headers (never untrusted `body["user"]`, which cannot forge or
+      collide `X-Flare-Owner` across callers). Anonymous requests get a fresh
+      ephemeral `anon-...` ID (N7).
+    """
+    _ = body  # Never derive upstream owner identity from untrusted body["user"].
+    if identity_header:
+        proxy_val, is_dup = _single_header_value(headers, identity_header)
+        if proxy_val and not is_dup:
+            digest = hashlib.sha256(
+                json.dumps(("proxy", identity_header.lower(), proxy_val)).encode("utf-8")
+            ).hexdigest()[:32]
+            return digest, True
+        return f"anon-{secrets.token_hex(16)}", False
+
+    auth_val, auth_dup = _single_header_value(headers, "Authorization")
+    api_val, api_dup = _single_header_value(headers, "x-api-key")
+    if auth_dup or api_dup:
+        return f"anon-{secrets.token_hex(16)}", False
+    if auth_val or api_val:
+        digest = hashlib.sha256(
+            json.dumps(("auth", auth_val or "", api_val or "")).encode("utf-8")
+        ).hexdigest()[:32]
+        return digest, True
+
+    sess_val, sess_dup = _single_header_value(headers, "X-Warmind-Session")
+    alt_sess_val, alt_sess_dup = _single_header_value(headers, "X-Session-Id")
+    if sess_dup or alt_sess_dup:
+        return f"anon-{secrets.token_hex(16)}", False
+    if sess_val or alt_sess_val:
+        digest = hashlib.sha256(
+            json.dumps(("session", sess_val or "", alt_sess_val or "")).encode("utf-8")
+        ).hexdigest()[:32]
+        return digest, True
+
+    return f"anon-{secrets.token_hex(16)}", False
 
 ESCALATION_MARKER = "\n\n⟦warmind-auto: escalated 0.0 → 1.0⟧\n\n"
 ESCALATION_TOKEN = "⟦warmind-auto: escalated 0.0 → 1.0⟧"
@@ -205,6 +302,8 @@ class GatewayConfig:
     upstream_model: str | None = None  # Pin the upstream /v1/models card by id (oMLX can list several models)
     upstream_api_key: str | None = None  # Bearer key for the /v1/models probe only; clients send their own key
     audit_log_path: str | None = None
+    identity_header: str | None = None  # Trusted authenticating-proxy identity header (N7)
+    upstream_owner_header: str | None = None  # Verified owner header sent upstream to Helios (N1/Item 2)
     circuit_breaker_window: int = 30
     circuit_breaker_max_rate: float = 0.50
     circuit_breaker_cooldown_s: float = 60.0
@@ -225,6 +324,8 @@ class ModelState:
     param_max: float = 1.0
     raw_card: dict[str, Any] = field(default_factory=dict)
     fetched_at: float = 0.0
+    # Per-request multi-pair routing hint set by wrappers (None for base gateway).
+    pair_warmind_alias: str | None = None
 
 
 @dataclass
@@ -402,6 +503,9 @@ def parse_conversation_context(
     body: dict[str, Any],
     headers: Any,
     window_user_turns: int,
+    scope: str = "",
+    identity_header: str | None = None,
+    caller_identity: tuple[str, bool] | None = None,
 ) -> dict[str, Any]:
     """Sanitize inbound escalated-reasoning markers AND extract turn keys, tool continuation status, and full canonical hash."""
     tool_names: list[str] = []
@@ -412,17 +516,20 @@ def parse_conversation_context(
             if isinstance(name, str) and name:
                 tool_names.append(name)
 
-    caller_tuple = (
-        headers.get("Authorization") or "",
-        headers.get("x-api-key") or "",
-        headers.get("X-Warmind-Session") or headers.get("X-Session-Id") or "",
-        str(body.get("user") or ""),
+    owner_id, is_authenticated = (
+        caller_identity
+        if caller_identity is not None
+        else resolve_caller_identity(headers, body, identity_header)
     )
-    caller_hash = (
-        hashlib.sha256(json.dumps(caller_tuple).encode("utf-8")).hexdigest()[:16]
-        if any(caller_tuple)
-        else "default"
-    )
+    # Pair scope and optional body["user"] sub-partition StickyLedger keys/regenerate hashes
+    # strictly within an authenticated caller's own owner_id (never affecting X-Flare-Owner).
+    user_sub = str(body.get("user") or "").strip()
+    if is_authenticated and (scope or user_sub):
+        caller_hash = hashlib.sha256(
+            json.dumps((owner_id, scope, user_sub)).encode("utf-8")
+        ).hexdigest()[:32]
+    else:
+        caller_hash = owner_id
 
     turns_assistant_keys: list[list[str]] = []
     current_assistant_keys: list[str] = []
@@ -578,15 +685,17 @@ def parse_conversation_context(
         "messages": body.get("messages"),
         "input": body.get("input"),
     }
-    # Disable Regenerate-escalates on tool continuations or deterministic (seeded or T=0) calls
+    # Disable Regenerate-escalates on anonymous callers (N7), tool continuations, or deterministic (seeded/T=0) calls.
     _temp = body.get("temperature")
     _is_greedy_t0 = isinstance(_temp, (int, float)) and not isinstance(_temp, bool) and float(_temp) <= 0.0
-    regen_eligible = (not is_tool_continuation) and (body.get("seed") is None) and (not _is_greedy_t0)
+    regen_eligible = is_authenticated and (not is_tool_continuation) and (body.get("seed") is None) and (not _is_greedy_t0)
     prompt_hash = (
         hashlib.sha256(json.dumps(hash_envelope, sort_keys=True, default=str).encode("utf-8")).hexdigest()
         if regen_eligible
         else ""
     )
+    if not is_authenticated:
+        windowed = []
 
     has_json_constraint = False
     if protocol == "chat" and isinstance(body.get("response_format"), dict):
@@ -608,12 +717,15 @@ def parse_conversation_context(
         max_toks_int = 1024
 
     return {
+        "owner_id": owner_id,
         "caller_hash": caller_hash,
+        "is_authenticated": is_authenticated,
         "recent_assistant_keys": windowed,
         "is_tool_continuation": is_tool_continuation,
         "last_user_text": last_user_text,
         "tool_names": tool_names,
         "prompt_hash": prompt_hash,
+        "regen_eligible": regen_eligible,
         "has_json_constraint": has_json_constraint,
         "max_tokens": max_toks_int,
     }
@@ -865,14 +977,21 @@ class WarmindGateway:
                     out.pop("core_parameters", None)
         return json.dumps(out, ensure_ascii=False).encode("utf-8")
 
-    def forward_headers(self, req_headers: Any) -> dict[str, str]:
+    def forward_headers(self, req_headers: Any, owner_id: str | None = None) -> dict[str, str]:
         out: dict[str, str] = {}
+        strip_headers = {"x-flare-owner"}
+        if self.cfg.upstream_owner_header:
+            strip_headers.add(self.cfg.upstream_owner_header.lower())
+        if self.cfg.identity_header:
+            strip_headers.add(self.cfg.identity_header.lower())
         for k, v in req_headers.items():
             lk = k.lower()
-            if lk not in HOP_BY_HOP_HEADERS and not lk.startswith("x-warmind-"):
+            if lk not in HOP_BY_HOP_HEADERS and not lk.startswith("x-warmind-") and lk not in strip_headers:
                 out[k] = v
         out["Content-Type"] = "application/json"
         out["Accept-Encoding"] = "identity"
+        if self.cfg.upstream_owner_header and owner_id:
+            out[self.cfg.upstream_owner_header] = owner_id
         return out
 
     async def judge_stage2(
@@ -919,6 +1038,8 @@ class WarmindGateway:
             aval = req_headers.get(auth_hdr)
             if aval:
                 jheaders[auth_hdr] = aval
+        if self.cfg.upstream_owner_header:
+            jheaders[self.cfg.upstream_owner_header] = "__warmind_judge__"
 
         try:
             async with self.session.post(
@@ -1069,22 +1190,26 @@ class WarmindGateway:
 
     async def handle_count_tokens(self, req: web.Request) -> web.StreamResponse:
         raw_body = await req.read()
-        mstate = await self.refresh_upstream_model()
         try:
-            doc = json.loads(raw_body.decode("utf-8"))
-            if isinstance(doc, dict) and isinstance(doc.get("model"), str):
-                _, _, _, is_alias = self.resolve_route(doc["model"], req.headers)
-                if is_alias:
-                    doc["model"] = mstate.upstream_model_id
-                    raw_body = json.dumps(doc, ensure_ascii=False).encode("utf-8")
-        except Exception:
-            pass
+            doc = parse_safe_json_object(raw_body)
+        except Exception as exc:
+            return web.json_response(
+                {"error": {"message": f"Invalid JSON request body: {exc}", "type": "invalid_request_error"}},
+                status=400,
+            )
+        mstate = await self.refresh_upstream_model()
+        owner_id, _ = resolve_caller_identity(req.headers, doc, self.cfg.identity_header)
+        if isinstance(doc.get("model"), str):
+            _, _, _, is_alias = self.resolve_route(doc["model"], req.headers)
+            if is_alias:
+                doc["model"] = mstate.upstream_model_id
+        raw_body = json.dumps(doc, ensure_ascii=False).encode("utf-8")
         assert self.session is not None
         try:
             async with self.session.post(
                 f"{self.cfg.upstream_url}{req.path_qs}",
                 data=raw_body,
-                headers=self.forward_headers(req.headers),
+                headers=self.forward_headers(req.headers, owner_id=owner_id),
                 timeout=ClientTimeout(total=30.0, connect=10.0),
             ) as uresp:
                 body_out = await uresp.read()
@@ -1101,21 +1226,9 @@ class WarmindGateway:
             return web.json_response({"error": {"message": f"Upstream connection error: {exc}", "type": "server_error"}}, status=502)
 
     async def handle_generation(self, req: web.Request) -> web.StreamResponse:
-        self.metrics.requests_total += 1
-        t0 = time.monotonic()
-        path = req.path
-        protocol = {
-            "/v1/chat/completions": "chat",
-            "/v1/messages": "messages",
-            "/v1/responses": "responses",
-            "/v1/completions": "completions",
-        }[path]
-
         raw_bytes = await req.read()
         try:
-            body = json.loads(raw_bytes.decode("utf-8"))
-            if not isinstance(body, dict):
-                raise ValueError("JSON body must be an object")
+            body = parse_safe_json_object(raw_bytes)
         except Exception as exc:
             return web.json_response(
                 {"error": {"message": f"Invalid JSON request body: {exc}", "type": "invalid_request_error"}},
@@ -1128,30 +1241,78 @@ class WarmindGateway:
                 status=400,
             )
 
+        return await self._handle_generation_parsed(req, body)
+
+    def _request_pair_context(self, body: dict[str, Any], mode: str) -> dict[str, str]:
+        """Hook for multi-pair wrappers: return optional `scope` and `warmind_alias`."""
+        return {}
+
+    async def _handle_generation_parsed(self, req: web.Request, body: dict[str, Any]) -> web.StreamResponse:
+        self.metrics.requests_total += 1
+        t0 = time.monotonic()
+        path = req.path
+        protocol = {
+            "/v1/chat/completions": "chat",
+            "/v1/messages": "messages",
+            "/v1/responses": "responses",
+            "/v1/completions": "completions",
+        }[path]
+
         mstate = await self.refresh_upstream_model()
         mode, pinned_scale, client_model_label, is_alias = self.resolve_route(body.get("model"), req.headers, body)
         target_upstream_model = mstate.upstream_model_id if (is_alias or not body.get("model")) else str(body["model"])
 
+        pair_ctx = self._request_pair_context(body, mode)
+        if pair_ctx.get("warmind_alias"):
+            mstate = replace(mstate, pair_warmind_alias=pair_ctx["warmind_alias"])
+
         if protocol == "completions" and mode in ("auto", "shadow"):
             mode, pinned_scale = "pinned", self.cfg.stock_scale
 
-        sticky_enabled = (req.headers.get("X-Warmind-Sticky") or "thread").strip().lower() != "off"
+        owner_id, is_authenticated = resolve_caller_identity(req.headers, body, self.cfg.identity_header)
+        sticky_enabled = (
+            is_authenticated
+            and (req.headers.get("X-Warmind-Sticky") or "thread").strip().lower() != "off"
+        )
         ctx = (
-            parse_conversation_context(protocol, body, req.headers, self.cfg.sticky_user_turns)
+            parse_conversation_context(
+                protocol,
+                body,
+                req.headers,
+                self.cfg.sticky_user_turns,
+                scope=pair_ctx.get("scope", ""),
+                identity_header=self.cfg.identity_header,
+                caller_identity=(owner_id, is_authenticated),
+            )
             if protocol != "completions"
             else {
+                "owner_id": owner_id,
+                "caller_hash": owner_id,
+                "is_authenticated": is_authenticated,
                 "recent_assistant_keys": [],
                 "is_tool_continuation": False,
                 "last_user_text": "",
                 "tool_names": [],
                 "prompt_hash": "",
+                "regen_eligible": False,
                 "has_json_constraint": False,
                 "max_tokens": 256,
             }
         )
 
-        n_val = body.get("n", 1)
-        if mode in ("auto", "shadow") and isinstance(n_val, int) and n_val > 1:
+        raw_n = body.get("n")
+        if raw_n is not None and (isinstance(raw_n, bool) or not isinstance(raw_n, int) or raw_n < 1):
+            return web.json_response(
+                {
+                    "error": {
+                        "message": "n must be a positive integer",
+                        "type": "invalid_request_error",
+                    }
+                },
+                status=400,
+            )
+        n_val = 1 if raw_n is None else raw_n
+        if mode in ("auto", "shadow") and n_val > 1:
             if not is_alias and self.cfg.default_auto and (req.headers.get("X-Warmind-Auto") or "").strip().lower() not in ("on", "shadow"):
                 mode, pinned_scale = "raw", None
             else:
@@ -1166,17 +1327,17 @@ class WarmindGateway:
                 )
 
         if mode in ("auto", "shadow") and not mstate.has_duo_parameter:
-            return await self._proxy_direct(req, path, protocol, body, target_upstream_model, mstate, None, client_model_label, "static_core")
+            return await self._proxy_direct(req, path, protocol, body, target_upstream_model, mstate, None, client_model_label, "static_core", owner_id=owner_id)
 
         if mode in ("pinned", "raw"):
             if not mstate.has_duo_parameter and pinned_scale is not None:
-                return await self._proxy_direct(req, path, protocol, body, target_upstream_model, mstate, None, client_model_label, "static_core")
+                return await self._proxy_direct(req, path, protocol, body, target_upstream_model, mstate, None, client_model_label, "static_core", owner_id=owner_id)
             if pinned_scale == self.cfg.stock_scale:
                 self.metrics.pinned_0_total += 1
             elif pinned_scale == self.cfg.warmind_scale:
                 self.metrics.pinned_1_total += 1
             decision_tag = f"pinned:{pinned_scale}" if pinned_scale is not None else "raw"
-            return await self._proxy_direct(req, path, protocol, body, target_upstream_model, mstate, pinned_scale, client_model_label, decision_tag)
+            return await self._proxy_direct(req, path, protocol, body, target_upstream_model, mstate, pinned_scale, client_model_label, decision_tag, owner_id=owner_id)
 
         # --- Adaptive `auto` / `shadow` state machine ---
         prior_streak_k = self.cfg.sticky_user_turns
@@ -1196,6 +1357,7 @@ class WarmindGateway:
                     client_model_label,
                     "regenerate_escalated",
                     record_lease=(self.cfg.sticky_user_turns, self.cfg.sticky_user_turns, ctx["caller_hash"], []),
+                    owner_id=owner_id,
                 )
 
             # 2. Non-renewing user-turn lease check (preserve lease inside tool loops; decrement only on new human user turn!)
@@ -1215,13 +1377,14 @@ class WarmindGateway:
                         client_model_label,
                         f"sticky_lease:{lease.lease_remaining}",
                         record_lease=(next_lease, lease.streak_k, ctx["caller_hash"], matched_prior_keys),
+                        owner_id=owner_id,
                     )
                 prior_streak_k = min(self.cfg.sticky_max_turns, lease.streak_k * 2)
 
         if mode == "auto" and self._circuit_breaker_tripped():
             self.metrics.circuit_breaker_bypass_total += 1
             return await self._proxy_direct(
-                req, path, protocol, body, target_upstream_model, mstate, self.cfg.stock_scale, client_model_label, "circuit_breaker_0.0"
+                req, path, protocol, body, target_upstream_model, mstate, self.cfg.stock_scale, client_model_label, "circuit_breaker_0.0", owner_id=owner_id
             )
 
         is_stream = bool(body.get("stream", False))
@@ -1245,8 +1408,11 @@ class WarmindGateway:
         client_model_label: str,
         decision: str,
         record_lease: tuple[int, int, str, list[str]] | None = None,
+        owner_id: str | None = None,
     ) -> web.StreamResponse:
         assert self.session is not None
+        if owner_id is None:
+            owner_id, _ = resolve_caller_identity(req.headers, body, self.cfg.identity_header)
         payload = self.prepare_outbound_body(
             body,
             target_upstream_model,
@@ -1270,7 +1436,7 @@ class WarmindGateway:
                     self.session.post(
                         f"{self.cfg.upstream_url}{path}",
                         data=payload,
-                        headers=self.forward_headers(req.headers),
+                        headers=self.forward_headers(req.headers, owner_id=owner_id),
                         timeout=s_timeout,
                     ),
                     timeout=self.cfg.first_event_timeout_s,
@@ -1279,7 +1445,7 @@ class WarmindGateway:
                 uresp = await self.session.post(
                     f"{self.cfg.upstream_url}{path}",
                     data=payload,
-                    headers=self.forward_headers(req.headers),
+                    headers=self.forward_headers(req.headers, owner_id=owner_id),
                 )
         except asyncio.TimeoutError:
             self.metrics.upstream_errors_total += 1
@@ -1382,7 +1548,7 @@ class WarmindGateway:
             async with self.session.post(
                 f"{self.cfg.upstream_url}{path}",
                 data=payload0,
-                headers=self.forward_headers(req.headers),
+                headers=self.forward_headers(req.headers, owner_id=ctx.get("owner_id")),
             ) as resp0:
                 raw0 = await resp0.read()
                 resp0_status = resp0.status
@@ -1441,7 +1607,7 @@ class WarmindGateway:
             async with self.session.post(
                 f"{self.cfg.upstream_url}{path}",
                 data=payload1,
-                headers=self.forward_headers(req.headers),
+                headers=self.forward_headers(req.headers, owner_id=ctx.get("owner_id")),
             ) as resp1:
                 raw1 = await resp1.read()
                 if resp1.status != 200:
@@ -1521,7 +1687,7 @@ class WarmindGateway:
                 self.session.post(
                     f"{self.cfg.upstream_url}{path}",
                     data=payload0,
-                    headers=self.forward_headers(req.headers),
+                    headers=self.forward_headers(req.headers, owner_id=ctx.get("owner_id")),
                     timeout=s0_timeout,
                 ),
                 timeout=self.cfg.first_event_timeout_s,
@@ -1814,7 +1980,7 @@ class WarmindGateway:
                     self.session.post(
                         f"{self.cfg.upstream_url}{path}",
                         data=payload1,
-                        headers=self.forward_headers(req.headers),
+                        headers=self.forward_headers(req.headers, owner_id=ctx.get("owner_id")),
                         timeout=s1_timeout,
                     ),
                     timeout=self.cfg.first_event_timeout_s,
@@ -2323,6 +2489,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Route non-alias model IDs without explicit core_parameters through warmind-auto",
     )
     p.add_argument("--audit-log", default=os.environ.get("WARMIND_AUDIT_LOG"))
+    p.add_argument(
+        "--identity-header",
+        default=os.environ.get("WARMIND_IDENTITY_HEADER") or None,
+        help="Trusted proxy header identifying the end-user caller (N7); stripped before forwarding upstream",
+    )
+    p.add_argument(
+        "--upstream-owner-header",
+        default=os.environ.get("WARMIND_UPSTREAM_OWNER_HEADER") or None,
+        help="Verified caller owner header injected upstream for Helios --owner-header (e.g. X-Flare-Owner; N1/Item 2)",
+    )
     return p
 
 
@@ -2347,6 +2523,8 @@ def main() -> None:
         upstream_model=args.upstream_model,
         upstream_api_key=Path(args.upstream_api_key_file).expanduser().read_text().strip() if args.upstream_api_key_file else None,
         audit_log_path=args.audit_log,
+        identity_header=args.identity_header,
+        upstream_owner_header=args.upstream_owner_header,
     )
     asyncio.run(_run_server(cfg))
 

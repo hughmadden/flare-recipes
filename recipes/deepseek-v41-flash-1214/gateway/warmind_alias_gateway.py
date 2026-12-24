@@ -203,14 +203,13 @@ class DualAliasWarmindGateway(upstream.WarmindGateway):
     async def handle_count_tokens(self, req: web.Request) -> web.StreamResponse:
         raw_body = await req.read()
         try:
-            doc = json.loads(raw_body.decode("utf-8"))
-            if not isinstance(doc, dict):
-                raise ValueError("JSON body must be an object")
+            doc = upstream.parse_safe_json_object(raw_body)
         except Exception as exc:
             return web.json_response(
                 {"error": {"message": f"Invalid JSON request body: {exc}", "type": "invalid_request_error"}},
                 status=400,
             )
+        owner_id, _ = upstream.resolve_caller_identity(req.headers, doc, self.cfg.identity_header)
         raw_model = doc.get("model")
         if not isinstance(raw_model, str) or not raw_model.strip():
             return web.json_response(
@@ -229,7 +228,7 @@ class DualAliasWarmindGateway(upstream.WarmindGateway):
             async with self.session.post(
                 f"{self.cfg.upstream_url}{req.path_qs}",
                 data=outbound,
-                headers=self.forward_headers(req.headers),
+                headers=self.forward_headers(req.headers, owner_id=owner_id),
                 timeout=ClientTimeout(total=30.0, connect=10.0),
             ) as uresp:
                 body_out = await uresp.read()
@@ -251,17 +250,7 @@ class DualAliasWarmindGateway(upstream.WarmindGateway):
                 status=502,
             )
 
-    async def handle_generation(self, req: web.Request) -> web.StreamResponse:
-        raw_bytes = await req.read()
-        try:
-            body = json.loads(raw_bytes.decode("utf-8"))
-            if not isinstance(body, dict):
-                raise ValueError("JSON body must be an object")
-        except Exception as exc:
-            return web.json_response(
-                {"error": {"message": f"Invalid JSON request body: {exc}", "type": "invalid_request_error"}},
-                status=400,
-            )
+    async def _handle_generation_parsed(self, req: web.Request, body: dict[str, Any]) -> web.StreamResponse:
         mode, pinned_scale, client_model_label, _ = self.resolve_route(body.get("model"), req.headers, body)
         if mode == "missing":
             return web.json_response(
@@ -283,6 +272,12 @@ class DualAliasWarmindGateway(upstream.WarmindGateway):
                 status=503,
             )
         if mode == "pinned" and pinned_scale is not None:
+            raw_n = body.get("n")
+            if raw_n is not None and (isinstance(raw_n, bool) or not isinstance(raw_n, int) or raw_n < 1):
+                return web.json_response(
+                    {"error": {"message": "n must be a positive integer", "type": "invalid_request_error"}},
+                    status=400,
+                )
             # Never allow upstream static_core fallback to cross-route 1.0 -> 0.0 during probe outage.
             self.metrics.requests_total += 1
             if abs(pinned_scale - self.cfg.warmind_scale) < abs(pinned_scale - self.cfg.stock_scale):
@@ -297,6 +292,7 @@ class DualAliasWarmindGateway(upstream.WarmindGateway):
                 "/v1/responses": "responses",
                 "/v1/completions": "completions",
             }[req.path]
+            owner_id, _ = upstream.resolve_caller_identity(req.headers, body, self.cfg.identity_header)
             return await self._proxy_direct(
                 req,
                 req.path,
@@ -307,8 +303,9 @@ class DualAliasWarmindGateway(upstream.WarmindGateway):
                 pinned_scale,
                 client_model_label,
                 f"pinned:{pinned_scale}",
+                owner_id=owner_id,
             )
-        return await super().handle_generation(req)
+        return await super()._handle_generation_parsed(req, body)
 
     async def judge_stage2(
         self,
@@ -459,6 +456,8 @@ def main() -> None:
             else None
         ),
         audit_log_path=args.audit_log,
+        identity_header=args.identity_header,
+        upstream_owner_header=args.upstream_owner_header,
         stock_alias=args.stock_alias,
         warmind_alias=args.warmind_alias,
         auto_alias=args.auto_alias,

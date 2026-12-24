@@ -34,8 +34,22 @@ KV_DISK_LIMIT="${KV_DISK_LIMIT:-192G}"
 KV_DISK_DIR="${KV_DISK_DIR:-$CACHE_DIR/sm121-tp4/kv-disk}"
 KV_DISK_DRAIN="${KV_DISK_DRAIN:-120s}"
 
-PUBLISHER_KEYS="${PUBLISHER_KEYS:-$CACHE_DIR/sm121-tp4/development-publisher.json}"
-TRUST_STORE="${TRUST_STORE:-$CACHE_DIR/sm121-tp4/approved/trust.toml}"
+# Item 22: keep trust material outside writable $CACHE_DIR (e.g. a read-only /etc/flare/trust mount).
+TRUST_DIR="${TRUST_DIR:-/etc/flare/trust}"
+if [[ -f "$TRUST_DIR/development-publisher.json" ]]; then
+    DEFAULT_PUBLISHER_KEYS="$TRUST_DIR/development-publisher.json"
+    DEFAULT_TRUST_STORE="$TRUST_DIR/trust.toml"
+else
+    DEFAULT_PUBLISHER_KEYS="$CACHE_DIR/sm121-tp4/development-publisher.json"
+    DEFAULT_TRUST_STORE="$CACHE_DIR/sm121-tp4/approved/trust.toml"
+fi
+PUBLISHER_KEYS="${PUBLISHER_KEYS:-$DEFAULT_PUBLISHER_KEYS}"
+TRUST_STORE="${TRUST_STORE:-$DEFAULT_TRUST_STORE}"
+
+# Security controls (Item 1, Item 2, N1 — applied on rank0 HTTP server):
+API_KEY_FILE="${API_KEY_FILE:-}"
+ADMIN_API_KEY_FILE="${ADMIN_API_KEY_FILE:-}"
+OWNER_HEADER="${OWNER_HEADER:-X-Flare-Owner}"
 
 if [[ -r /proc/sys/vm/nr_hugepages && "$(cat /proc/sys/vm/nr_hugepages)" != "0" ]]; then
     echo "ERROR: vm.nr_hugepages must be 0 on GB10 UMA hosts!" >&2
@@ -60,7 +74,27 @@ if ! grep -q -- '--model-alias' <<<"$RUN_HELP"; then
     exit 1
 fi
 
-mkdir -p "$(dirname "$TRUST_STORE")"
+[[ -d "$(dirname "$TRUST_STORE")" ]] || mkdir -p "$(dirname "$TRUST_STORE")"
+
+case "$TRUST_STORE" in
+    "$CACHE_DIR"/*)
+        echo "WARNING (Item 22): TRUST_STORE ($TRUST_STORE) is inside writable CACHE_DIR; move trust files to a read-only TRUST_DIR (e.g. /etc/flare/trust) for production." >&2
+        ;;
+esac
+if [[ -f "$(dirname "$PUBLISHER_KEYS")/development-signing-key.pem" || -f "$CACHE_DIR/sm121-tp4/development-signing-key.pem" ]]; then
+    echo "WARNING (Item 22): development-signing-key.pem found on serving host; move signing keys off serving hosts after export." >&2
+fi
+
+RANK0_SECURITY_ARGS=()
+if [[ -n "$API_KEY_FILE" ]]; then
+    RANK0_SECURITY_ARGS+=(--api-key-file "$API_KEY_FILE")
+fi
+if [[ -n "$ADMIN_API_KEY_FILE" ]]; then
+    RANK0_SECURITY_ARGS+=(--admin-api-key-file "$ADMIN_API_KEY_FILE")
+fi
+if [[ -n "$OWNER_HEADER" && "$OWNER_HEADER" != "off" ]]; then
+    RANK0_SECURITY_ARGS+=(--owner-header "$OWNER_HEADER")
+fi
 
 RESOLVED_CONFIG="${CONFIG_PATH:-$CACHE_DIR/sm121-tp4/config.resolved.toml}"
 python3 - "$CONFIG_TEMPLATE" "$RESOLVED_CONFIG" "$CACHE_DIR" <<'PY'
@@ -128,18 +162,20 @@ case "$ROLE" in
             echo "ERROR: Could not locate exported model.safetensors core. Run ./export.sh rank0 first or pass CORE_PATH." >&2
             exit 4
         fi
-        echo "=== Serving DeepSeek-V4.1-Flash-1214 (SM121 TP4 Unified v3, rank0, Locked Dual Aliases) ==="
+        echo "=== Serving DeepSeek-V4.1-Flash-1214 (SM121 TP4 Unified v3.1, rank0, Locked Dual Aliases) ==="
         echo "  CORE_PATH:         $CORE_PATH"
         echo "  RENDEZVOUS:        $RENDEZVOUS"
         echo "  LISTEN:            http://${HOST}:${PORT}"
         echo "  DISK ENGRAM:       512 B O_DIRECT + 8 GiB mlock RowCache (workers=${EMBEDDING_TABLE_WORKERS})"
         echo "  NVME L3 KV:        ENABLE_KV_DISK=${ENABLE_KV_DISK} (${KV_DISK_LIMIT}/node, drain=${KV_DISK_DRAIN})"
+        echo "  SECURITY:          owner_header=${OWNER_HEADER:-off} admin_key=${ADMIN_API_KEY_FILE:+configured}${ADMIN_API_KEY_FILE:-disabled(403)} grpc=off"
         exec "$FLARE_BIN" run "$CORE_PATH" \
             --rank 0 \
             --rendezvous "$RENDEZVOUS" \
             --host "$HOST" \
             --port "$PORT" \
             --no-advertise \
+            "${RANK0_SECURITY_ARGS[@]}" \
             --model-alias "DeepSeek-V4.1-Flash-1214=steering_scale=0.0" \
             --model-alias "DeepSeek-V4.1-Flash-1214-Uncensored=steering_scale=1.0" \
             "${COMMON_ARGS[@]}" \

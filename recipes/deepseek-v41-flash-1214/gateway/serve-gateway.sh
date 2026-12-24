@@ -23,12 +23,25 @@ WARMIND_ALIAS="${WARMIND_ALIAS:-DeepSeek-V4.1-Flash-1214-Uncensored}"
 AUTO_ALIAS="${AUTO_ALIAS:-DeepSeek-V4.1-Flash-1214-Auto}"
 # Use 3.5s on SM89 TP8, or 5.0s on SM121 TP4 where judge TTFT is ~1-2s under load.
 JUDGE_TIMEOUT="${JUDGE_TIMEOUT:-3.5}"
+# Optional: trusted authenticating-proxy identity header (N7) and verified upstream owner header
+# for Helios `--owner-header X-Flare-Owner` (N1 stored-response ownership + Item 2 cache salting).
+IDENTITY_HEADER="${IDENTITY_HEADER:-}"
+UPSTREAM_OWNER_HEADER="${UPSTREAM_OWNER_HEADER:-X-Flare-Owner}"
+
+EXTRA_ARGS=()
+if [[ -n "$IDENTITY_HEADER" ]]; then
+    EXTRA_ARGS+=(--identity-header "$IDENTITY_HEADER")
+fi
+if [[ -n "$UPSTREAM_OWNER_HEADER" ]]; then
+    EXTRA_ARGS+=(--upstream-owner-header "$UPSTREAM_OWNER_HEADER")
+fi
 
 echo "=== Starting Fail-Closed 3-Model WARMIND-Auto Gateway ==="
 echo "  LISTEN:       http://${HOST}:${PORT}"
 echo "  UPSTREAM:     ${UPSTREAM_URL}"
 echo "  MODELS:       ${STOCK_ALIAS} | ${WARMIND_ALIAS} | ${AUTO_ALIAS}"
 echo "  JUDGE_TIMEOUT:${JUDGE_TIMEOUT}s"
+echo "  OWNER_HEADER: ${UPSTREAM_OWNER_HEADER:-off} (proxy_id=${IDENTITY_HEADER:-none})"
 
 exec python3 "$SCRIPT_DIR/warmind_alias_gateway.py" \
     --host "$HOST" \
@@ -38,4 +51,5 @@ exec python3 "$SCRIPT_DIR/warmind_alias_gateway.py" \
     --warmind-alias "$WARMIND_ALIAS" \
     --auto-alias "$AUTO_ALIAS" \
     --judge-timeout "$JUDGE_TIMEOUT" \
+    "${EXTRA_ARGS[@]}" \
     "$@"

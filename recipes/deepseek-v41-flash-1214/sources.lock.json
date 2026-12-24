@@ -1,15 +1,15 @@
 {
   "schema": "flare-dsf-1214-sources-lock-v1",
-  "updated_at_sydney": "2026-12-23T12:15:00+11:00",
-  "status": "published-unified-sm89-tp8-sm121-tp4-v3",
-  "release_tag": "ds41-1214-unified-v3",
+  "updated_at_sydney": "2026-12-24T13:26:00+11:00",
+  "status": "published-unified-sm89-tp8-sm121-tp4-v3.1",
+  "release_tag": "ds41-1214-unified-v3.1",
   "published_forks": {
     "hyperflare-inference": {
       "repository": "hughmadden/hyperflare-inference",
       "url": "https://github.com/hughmadden/hyperflare-inference/tree/unified-ds41-20261222",
       "branch": "unified-ds41-20261222",
-      "tag": "ds41-1214-unified-v3",
-      "commit": "105fb60a1e5e1b093225a0be8a47796b4e8bb04f"
+      "tag": "ds41-1214-unified-v3.1",
+      "commit": "99267482f902314d6e1f045a20eea647e0c97581"
     },
     "hyperflare-recipes": {
       "repository": "hughmadden/hyperflare-recipes",

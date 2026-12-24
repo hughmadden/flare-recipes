@@ -42,9 +42,14 @@ CHECKPOINT_REVISION = "1589ebaad349c28fa53ee02584ff0b48c1728522"
 UPSTREAM_EXPORT_ALIAS = "deepseek-v4.1-flash-1214"
 
 PUBLISHED_BRANCH = "unified-ds41-20261222"
-PUBLISHED_TAG = "ds41-1214-unified-v3"
+PUBLISHED_TAG = "ds41-1214-unified-v3.1"
+PUBLISHED_TAGS: dict[str, str] = {
+    "hyperflare-inference": "ds41-1214-unified-v3.1",
+    "hyperflare-recipes": "ds41-1214-unified-v3",
+    "flashinfer": "ds41-1214-unified-v3",
+}
 PUBLISHED_COMMITS: dict[str, str] = {
-    "hyperflare-inference": "105fb60a1e5e1b093225a0be8a47796b4e8bb04f",
+    "hyperflare-inference": "99267482f902314d6e1f045a20eea647e0c97581",
     "hyperflare-recipes": "c1ac089338146c1bc77f4a480f2adefd4b6890da",
     "flashinfer": "41340752797f12a52b7647dfd7314d3dbf20d162",
 }
@@ -186,7 +191,7 @@ def load_sources_lock(path: Path = LOCK_PATH) -> dict[str, Any]:
             raise ValueError(f"sources.lock.json published_forks[{repo!r}] commit mismatch")
         if forks.get(repo, {}).get("branch") != PUBLISHED_BRANCH:
             raise ValueError(f"sources.lock.json published_forks[{repo!r}] branch mismatch")
-        if forks.get(repo, {}).get("tag") != PUBLISHED_TAG:
+        if forks.get(repo, {}).get("tag") != PUBLISHED_TAGS[repo]:
             raise ValueError(f"sources.lock.json published_forks[{repo!r}] tag mismatch")
     return data
 

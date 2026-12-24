@@ -17,6 +17,15 @@ reserve = "4G"
 [preparation]
 checkpoint_token_file = "${FLARE_CACHE_DIR}/home/.config/flare/agent.token"
 
+[server]
+host = "127.0.0.1"
+port = 8000
+# Security defaults (Items 1, 2, N1, N6):
+# api_key_file = "/etc/flare/secrets/api.key"
+# admin_api_key_file = "/etc/flare/secrets/admin.key"
+owner_header = "X-Flare-Owner"
+enable_grpc_continuations = false
+
 [roce]
 devices = ["rocep1s0f1", "roceP2p1s0f1"]
 traffic_class = 106
